@@ -145,7 +145,7 @@ def main() -> int:
     root.mkdir(parents=True, exist_ok=True)
 
     lf = loadmat(str(C.LEADFIELD))
-    G = lf["G"]
+    G = lf["G"] if "G" in lf else lf["fwd"]                     # the original 75-electrode file has `fwd` only
     assert G.shape == (C.N_ELECTRODES, C.N_SOURCES), G.shape
     print(f"leadfield {C.LEADFIELD.name}: {G.shape}, sha256 {sha256(C.LEADFIELD)[:16]}...", flush=True)
 
