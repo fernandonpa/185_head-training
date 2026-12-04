@@ -73,12 +73,12 @@ def export(g: dict, out: Path, n_pred: int = 12) -> None:
     if eval_dir.is_dir():
         shutil.copytree(eval_dir, out / "eval_original", dirs_exist_ok=True)
 
-    nn_methods = {"eeg_vit": ("eeg_vit", "vit_device"), "deep_sif": ("deep_sif", "sif_device")}      # method -> (model variable, device variable) in eval.py
+    nn_methods = {"eeg_vit": ("eeg_vit", "vit_device"), "deep_sif": ("deep_sif", "sif_device"), "cnn_1d": ("cnn", None), "lstm": ("lstm", None)}      # method -> (model variable, device variable) in eval.py (1D-CNN and LSTM run on the CPU: no device variable)
     m_nn = next((m for m in methods if m in nn_methods and nn_methods[m][0] in g), None)
     if m_nn is not None:
         rng = np.random.default_rng(0)
         pick = sorted(rng.choice(len(idxs), size=min(n_pred, len(idxs)), replace=False).tolist())
-        model, dev, utl, fwd = g[nn_methods[m_nn][0]], g[nn_methods[m_nn][1]], g["utl"], torch.from_numpy(g["fwd"])
+        model, dev, utl, fwd = g[nn_methods[m_nn][0]], (g[nn_methods[m_nn][1]] if nn_methods[m_nn][1] else torch.device("cpu")), g["utl"], torch.from_numpy(g["fwd"])
         eeg_l, gt_l, pr_l, ids_l = [], [], [], []
         for p in pick:
             k = idxs[p]

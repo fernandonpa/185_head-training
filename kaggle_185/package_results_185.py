@@ -57,6 +57,10 @@ With the team's script (from `model_training/`):
 MODELS = {
     "vit": dict(label="ViT-ESI", team_file="VIT_model.pt", real_script="eval_real_vit.py",
                 model_ctor="models.vit.EEGViTpl(num_sensor={n}, num_source=994, n_times=500, embed_dim=256, depth=6, num_heads=8, mlp_dim=512, dropout=0.1, optimizer=None, lr=1e-3, criterion=None)"),
+    "cnn1d": dict(label="1D-CNN", team_file="1DCNN_model.pt", real_script="(none: use models.cnn_1d.CNN1Dpl as below)",
+                  model_ctor="models.cnn_1d.CNN1Dpl(channels=[{n}, 4096, 994], kernel_size=5, bias=False, optimizer=None, lr=1e-3, criterion=None)"),
+    "lstm": dict(label="LSTM", team_file="LSTM_model.pt", real_script="(none: use models.lstm.HeckerLSTMpl as below)",
+                 model_ctor="models.lstm.HeckerLSTMpl(n_electrodes={n}, hidden_size=85, n_sources=994, bias=False, optimizer=None, lr=1e-3, criterion=None, mc_dropout_rate=0)"),
     "deepsif": dict(label="DeepSIF", team_file="DEEPSIF_model.pt", real_script="eval_real_deepsif.py",
                     model_ctor="models.deepsif.DeepSIFpl(num_sensor={n}, num_source=994, temporal_input_size=500, optimizer=None, lr=1e-3, criterion=None)"),
 }
