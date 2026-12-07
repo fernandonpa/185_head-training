@@ -1,0 +1,7 @@
+{
+  "corr_cosine_generated_vs_target": 0.9997810385167893,
+  "n90_target": 15,
+  "n90_generated": 15,
+  "generated_avg_ref_residual": 6.124730352515447e-16,
+  "target_rank": 59
+}

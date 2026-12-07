@@ -1,0 +1,136 @@
+{
+  "method": "constrained one-to-one assignment, tau 20 mm, min sum of squared distances",
+  "target": "GSN-HydroCel-64_1.0",
+  "n_target": 64,
+  "n_candidates": 185,
+  "n_selected": 60,
+  "unique": 60,
+  "dropped": [
+    "E61",
+    "E62",
+    "E63",
+    "E64"
+  ],
+  "distance_mm": {
+    "mean": 8.049314161751306,
+    "median": 8.116521596166738,
+    "p90": 11.899557313649018,
+    "max": 15.535146904684836
+  },
+  "dropped_nearest_candidate_mm": {
+    "E61": 27.83020256518119,
+    "E62": 66.11662267619717,
+    "E63": 64.86976699238477,
+    "E64": 27.934070719640886
+  },
+  "checks": {
+    "lower_bound_sum_nearest_candidate_mm": 482.95884970507836,
+    "assignment_sum_mm": 482.95884970507836,
+    "assignment_equals_lower_bound": true,
+    "nearest_neighbour_conflict_free_for_kept": true,
+    "tau_sensitivity": {
+      "10": 45,
+      "15": 58,
+      "16.5": 60,
+      "20": 60,
+      "25": 60,
+      "30": 62,
+      "35": 62,
+      "40": 62,
+      "60": 62
+    },
+    "methods": {
+      "constrained_tau_sq (selected)": {
+        "n_pairs": 60,
+        "unique": 60,
+        "mean_mm": 8.049314161751306,
+        "max_mm": 15.535146904684836,
+        "identical_pairs_to_selected": 60
+      },
+      "hungarian_sq, all 64 forced": {
+        "n_pairs": 60,
+        "unique": 60,
+        "mean_mm": 8.248535742791692,
+        "max_mm": 25.81251069875573,
+        "identical_pairs_to_selected": 59
+      },
+      "hungarian_sum, all 64 forced": {
+        "n_pairs": 60,
+        "unique": 60,
+        "mean_mm": 8.049314161751306,
+        "max_mm": 15.535146904684836,
+        "identical_pairs_to_selected": 60
+      },
+      "greedy, all 64 forced": {
+        "n_pairs": 60,
+        "unique": 60,
+        "mean_mm": 8.049314161751306,
+        "max_mm": 15.535146904684836,
+        "identical_pairs_to_selected": 60
+      },
+      "bottleneck, all 64 forced": {
+        "n_pairs": 60,
+        "unique": 60,
+        "mean_mm": 8.31616039282566,
+        "max_mm": 25.81251069875573,
+        "identical_pairs_to_selected": 58
+      },
+      "nearest neighbour (no one-to-one condition)": {
+        "n_pairs": 60,
+        "unique": 60,
+        "mean_mm": 8.049314161751306,
+        "max_mm": 15.535146904684836,
+        "identical_pairs_to_selected": 60
+      }
+    },
+    "forward_fidelity": {
+      "selected (constrained, one-to-one)": {
+        "corr_median": 0.993030081432446,
+        "corr_p05": 0.9869681294880035,
+        "corr_min": 0.9680461992779894,
+        "rel_err_median": 0.11985699086053353,
+        "rel_err_p95": 0.17655059315156213,
+        "rel_err_global": 0.12180126247231671
+      },
+      "nearest neighbour (duplicates allowed)": {
+        "corr_median": 0.993030081432446,
+        "corr_p05": 0.9869681294880035,
+        "corr_min": 0.9680461992779894,
+        "rel_err_median": 0.11985699086053353,
+        "rel_err_p95": 0.17655059315156213,
+        "rel_err_global": 0.12180126247231671
+      },
+      "hungarian_sum": {
+        "corr_median": 0.993030081432446,
+        "corr_p05": 0.9869681294880035,
+        "corr_min": 0.9680461992779894,
+        "rel_err_median": 0.11985699086053353,
+        "rel_err_p95": 0.17655059315156213,
+        "rel_err_global": 0.12180126247231671
+      },
+      "greedy": {
+        "corr_median": 0.993030081432446,
+        "corr_p05": 0.9869681294880035,
+        "corr_min": 0.9680461992779894,
+        "rel_err_median": 0.11985699086053353,
+        "rel_err_p95": 0.17655059315156213,
+        "rel_err_global": 0.12180126247231671
+      },
+      "random one-to-one (mean of 100)": {
+        "corr_median": 0.012350465255960601
+      }
+    },
+    "sensitivity_adult_average_net64": {
+      "n_kept": 60,
+      "dropped": [
+        "E61",
+        "E62",
+        "E63",
+        "E64"
+      ],
+      "same_electrode_selected_for": 51,
+      "of_common_kept": 60,
+      "fit_residual_vs_template_mm_mean": 4.455589008989658
+    }
+  }
+}

@@ -97,7 +97,7 @@ def main():
         if (REPO / "anatomy" / name).exists():
             shutil.copy2(REPO / "anatomy" / name, res / "reference" / name)
     fmt = dict(cfg, n=C.N_ELECTRODES, lf_name=C.LEADFIELD.name, el_name=C.ELECTRODES.name,
-               channel_note={"75": "= electrode_75.mat: the original 75-channel 10-10 montage of the previous team (Fp1, F7, T7, T9, ...)", "185": "= electrodes_185.csv of the validation dataset", "256": "= the 256 channels E1..E256 of the coreg-spikes net (validation_ready/coregspikes/electrodes_256.csv)"}.get(C.PIPELINE, "= the 75 electrodes selected from the 185, in the order of the original 75-electrode montage; see ccepcoreg_75sub/electrodes_75sub.csv"))
+               channel_note={"75": "= electrode_75.mat: the original 75-channel 10-10 montage of the previous team (Fp1, F7, T7, T9, ...)", "185": "= electrodes_185.csv of the validation dataset", "60sub": "= the 60 electrodes selected from the 185 to reproduce the standard 64-electrode net (E61-E64 dropped), in the order of that net; see ccepcoreg_60sub/electrodes_60sub.csv", "256": "= the 256 channels E1..E256 of the coreg-spikes net (validation_ready/coregspikes/electrodes_256.csv)"}.get(C.PIPELINE, "= the 75 electrodes selected from the 185, in the order of the original 75-electrode montage; see ccepcoreg_75sub/electrodes_75sub.csv"))
     fmt["ref_note"] = {"75": "NOT re-referenced, exactly as the previous team trained (leadfield not average-referenced; the P2/P3 seizure data and the DeepSIF validation data are average-referenced, the model was found insensitive to this)"}.get(C.PIPELINE, "average-referenced")
     fmt["model_ctor"] = cfg["model_ctor"].format(n=C.N_ELECTRODES)
     (res / "README_RESULTS.md").write_text(README.format(**fmt))

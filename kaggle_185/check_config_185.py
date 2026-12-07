@@ -20,6 +20,7 @@ import config_185 as C  # noqa: E402
 
 EXPECTED_MD5 = {                                                    # files as built / used for the results of this project
     "185": dict(leadfield="663e2dd2acf6065118d2b3058650894e", electrodes="9a287d2605d4b40a07812a0a5760498f", avg_ref=True),
+    "60sub": dict(leadfield="566621e531cf1d8aeaf09bb03817d7d2", electrodes="421fe4a6beb8785c8568fe338bb5f6de", avg_ref=True),
     "75sub": dict(leadfield="8214d2a7f23045f1ded51bb19e431455", electrodes="3cac65c5cff7eef888b1f3773e5353d5", avg_ref=True),
     "256": dict(leadfield="9632c8554df92276b6f2f35d18c7d6e7", electrodes="608884c18e24e0a585db81756830fd51", avg_ref=True),
     "75": dict(leadfield="6d1cabf4d68fda09ecc3a3ce79afbf7f", electrodes="15323f341fb0f812efef3ec011ba7853", avg_ref=False),     # the previous team's original files, unchanged

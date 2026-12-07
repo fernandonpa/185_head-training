@@ -1,0 +1,13 @@
+{
+  "shape": [
+    60,
+    994
+  ],
+  "avg_ref_max_column_mean": 1.8341476485754052e-12,
+  "numerical_rank": 59,
+  "max_rel_diff_vs_rows_of_185_forward": 0.0,
+  "electrode_to_scalp_vertex_mm": {
+    "median": 8.120473344550097,
+    "max": 16.718503091993806
+  }
+}

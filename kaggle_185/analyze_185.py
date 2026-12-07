@@ -115,7 +115,7 @@ def main():
     root = Path(a.results)
     fig = root / "figures"
     fig.mkdir(exist_ok=True)
-    n_el = {"185": 185, "75sub": 75, "75": 75, "256": 256}.get(os.environ.get("ESI_PIPELINE", "185"), 185)     # electrode count of the profile (set by the notebook)
+    n_el = {"185": 185, "60sub": 60, "75sub": 75, "75": 75, "256": 256}.get(os.environ.get("ESI_PIPELINE", "185"), 185)     # electrode count of the profile (set by the notebook)
     md = [f"# Results summary ({n_el}-electrode {a.label}, SEREEGA)", ""]
     for name in ("run_manifest.json",):
         f = root / name
