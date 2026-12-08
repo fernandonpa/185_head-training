@@ -1,0 +1,44 @@
+{
+  "185": {
+    "n": 185,
+    "raw_rows_rel_diff": 0.0,
+    "rereference_rel_diff": 2.9965201315423226e-16
+  },
+  "75sub": {
+    "n": 75,
+    "raw_rows_rel_diff": 0.0,
+    "rereference_rel_diff": 2.817593315852651e-16
+  },
+  "60sub": {
+    "n": 60,
+    "raw_rows_rel_diff": 0.0,
+    "rereference_rel_diff": 2.519709948818212e-16
+  },
+  "net32": {
+    "n": 32,
+    "nearest_pool_mm": {
+      "median": 8.030588521377993,
+      "p90": 11.501528370250707,
+      "max": 12.804123893574392
+    },
+    "exact_pool_positions": 0
+  },
+  "net64": {
+    "n": 64,
+    "nearest_pool_mm": {
+      "median": 8.470230054637861,
+      "p90": 12.142975941111182,
+      "max": 16.628026966675233
+    },
+    "exact_pool_positions": 0
+  },
+  "net128": {
+    "n": 128,
+    "nearest_pool_mm": {
+      "median": 7.944271499434391,
+      "p90": 11.610363134110532,
+      "max": 19.624763500381896
+    },
+    "exact_pool_positions": 0
+  }
+}
