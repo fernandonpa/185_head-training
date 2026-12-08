@@ -148,7 +148,7 @@ print(json.load(open(RESULTS / "training" / "run_summary.json")))
 md("## 4. Test on the held-out layouts")
 code('''
 BEST = RESULTS / "training" / "models" / "best_val_model.pt"
-run([sys.executable, "-m", "electrode_token.evaluate_sim", "--ckpt", BEST, "--store", STORE_TEST, "--out", RESULTS / "test", "--n", N_TEST_EVAL, "--snrs", *EVAL_SNRS, "--workers", 2], "test_eval.log", cwd=MT, env=dict(PYTHONPATH=str(MT)))
+run([sys.executable, "-m", "electrode_token.evaluate_sim", "--ckpt", BEST, "--store", STORE_TEST, "--out", RESULTS / "test", "--n", N_TEST_EVAL, "--snrs", *EVAL_SNRS, "--workers", 2, "--batch", 32, "--all_gpus"], "test_eval.log", cwd=MT, env=dict(PYTHONPATH=str(MT)))
 df = pd.read_csv(RESULTS / "test" / "sim_eval_heldout_layouts.csv")
 display(df.pivot(index="layout_set", columns="snr_db", values="le_peak_mm").round(1))
 ''')

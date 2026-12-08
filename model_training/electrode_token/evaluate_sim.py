@@ -4,7 +4,10 @@
 
 One row per (layout set, SNR): mean cosine similarity, peak hit rate, localisation error of the peak (mm), error to the nearest active region (mm).
 """
-import argparse, json
+import os
+for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):          # one BLAS thread per data-loading worker
+    os.environ.setdefault(_v, "1")
+import argparse, json, subprocess, sys, time
 from pathlib import Path
 import numpy as np, pandas as pd, torch
 from torch.utils.data import DataLoader
@@ -23,26 +26,48 @@ def load_model(ckpt: str, device: str):
 
 
 @torch.no_grad()
-def evaluate(model, store, pool, sets, snrs, n, device, batch=16, seed=777, workers=0):
-    D = region_distance_matrix().to(device); rows = []
+def evaluate(model, store, pool, sets, snrs, n, device, batch=32, seed=777, workers=0):
+    D = region_distance_matrix().to(device); rows = []; t0 = time.time()
     for name, lays in sets.items():
         for snr in snrs:
             ds = ElectrodeTokenDataset(store, pool, None, indices=np.arange(min(n, len(store))), mode="fixed", seed=seed, layout=lays, snr_db=snr)
             acc = {k: [] for k in ("hit", "le_peak", "le_nearest", "cos")}
-            for b in DataLoader(ds, batch_size=batch, collate_fn=collate, num_workers=workers):
+            for b in DataLoader(ds, batch_size=batch, collate_fn=collate, num_workers=workers, pin_memory=torch.cuda.is_available()):
                 b = {k: v.to(device) for k, v in b.items()}
                 pred = model(b["eeg"], b["pos"], b["mask"])
                 for k, v in peak_metrics(pred.float(), b["src"], D).items(): acc[k].append(v.cpu())
             r = {k: float(torch.cat(v).mean()) for k, v in acc.items()}
             rows.append(dict(layout_set=name, n_layouts=len(lays), electrodes=int(np.mean([len(l) for l in lays])), snr_db=snr, n_samples=len(ds), cos_sim=r["cos"], peak_hit=r["hit"], le_peak_mm=r["le_peak"], le_nearest_mm=r["le_nearest"]))
-            print(rows[-1], flush=True)
+            print(rows[-1], f"| {(time.time() - t0) / 60:.1f} min", flush=True)
     return pd.DataFrame(rows)
+
+
+def shard_sets(sets: dict, k: int, i: int) -> dict:
+    """Split the layout sets into k groups of about equal cost (cost ~ electrodes x layouts) and return group i."""
+    cost = {n: float(np.mean([len(l) for l in v])) for n, v in sets.items()}; load = [0.0] * k; groups = [[] for _ in range(k)]
+    for n in sorted(sets, key=lambda n: -cost[n]):
+        j = int(np.argmin(load)); groups[j].append(n); load[j] += cost[n]
+    return {n: sets[n] for n in sets if n in groups[i]}
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--ckpt", required=True); ap.add_argument("--store", required=True); ap.add_argument("--out", required=True)
-    ap.add_argument("--n", type=int, default=500); ap.add_argument("--snrs", type=float, nargs="+", default=[10, 5, 15, 0, 20]); ap.add_argument("--workers", type=int, default=2); ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu"); a = ap.parse_args()
-    pool, sets = heldout_layouts(); store = SourceStore(a.store); model = load_model(a.ckpt, a.device)
-    df = evaluate(model, store, pool, sets, a.snrs, a.n, a.device, workers=a.workers)
-    out = Path(a.out); out.mkdir(parents=True, exist_ok=True); df.to_csv(out / "sim_eval_heldout_layouts.csv", index=False)
+    ap.add_argument("--n", type=int, default=500); ap.add_argument("--snrs", type=float, nargs="+", default=[10, 5, 15, 0, 20]); ap.add_argument("--workers", type=int, default=2); ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--batch", type=int, default=32); ap.add_argument("--n_shards", type=int, default=1, help="number of layout-set groups (one process / GPU each)"); ap.add_argument("--shard", type=int, default=-1)
+    ap.add_argument("--all_gpus", action="store_true", help="start one process per visible GPU and merge the results"); a = ap.parse_args()
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    if a.all_gpus and torch.cuda.device_count() > 1:                  # one worker process per GPU, each with its own data-loading workers
+        k = torch.cuda.device_count(); procs = []
+        for i in range(k):
+            cmd = [sys.executable, "-m", "electrode_token.evaluate_sim", "--ckpt", a.ckpt, "--store", a.store, "--out", str(out), "--n", str(a.n), "--snrs", *map(str, a.snrs), "--workers", str(a.workers),
+                   "--batch", str(a.batch), "--n_shards", str(k), "--shard", str(i), "--device", f"cuda:{i}"]
+            procs.append(subprocess.Popen(cmd, env=dict(os.environ, PYTHONUNBUFFERED="1")))
+        if any(p.wait() for p in procs): raise SystemExit("an evaluation process failed")
+        df = pd.concat([pd.read_csv(out / f"sim_eval_shard{i}.csv") for i in range(k)], ignore_index=True)
+    else:
+        pool, sets = heldout_layouts(); store = SourceStore(a.store); model = load_model(a.ckpt, a.device)
+        if a.n_shards > 1: sets = shard_sets(sets, a.n_shards, a.shard)
+        df = evaluate(model, store, pool, sets, a.snrs, a.n, a.device, batch=a.batch, workers=a.workers)
+        if a.n_shards > 1: df.to_csv(out / f"sim_eval_shard{a.shard}.csv", index=False); raise SystemExit(0)
+    df.to_csv(out / "sim_eval_heldout_layouts.csv", index=False)
     print(df.pivot(index="layout_set", columns="snr_db", values="le_peak_mm").round(1).to_string())

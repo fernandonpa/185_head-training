@@ -38,6 +38,20 @@ class ValPeak(pl.Callback):
             m.log(name, r[k].mean(), on_step=False, on_epoch=True, sync_dist=True, batch_size=pred.shape[0])
 
 
+class PrintEpoch(Callback):
+    """One line per epoch (the tqdm bar is not shown when the output goes through a pipe, e.g. in a notebook subprocess)."""
+
+    def on_train_epoch_end(self, trainer, m):                 # runs after the validation of the epoch: train and validation numbers of the same epoch
+        if not trainer.is_global_zero:
+            return
+        c = trainer.callback_metrics; g = lambda k: float(c[k]) if k in c else float("nan")
+        print(f"epoch {trainer.current_epoch + 1:3d}/{trainer.max_epochs} | train_loss {g('train_loss'):.4f} | val_loss {g('validation_loss'):.4f} | val_peak_hit {g('val_peak_hit_rate'):.3f} | "
+              f"val_LE_peak {g('val_le_peak_mm'):.1f} mm | epoch_time {time.time() - self.t_ep:.0f} s | elapsed {(time.time() - self.t0) / 60:.1f} min", flush=True); self.t_ep = time.time()
+
+    def on_fit_start(self, trainer, m): self.t0 = self.t_ep = time.time()
+
+
+
 class EpochTime(Callback):
     def on_train_epoch_start(self, trainer, m): self.t = time.time()
     def on_train_epoch_end(self, trainer, m): m.log("epoch_time_s", time.time() - self.t, sync_dist=False)
@@ -63,8 +77,8 @@ def main():
     ck = ModelCheckpoint(dirpath=out / "models", filename="best", monitor="validation_loss", mode="min", save_last=True, save_top_k=1)
     gpus = torch.cuda.device_count()
     trainer = pl.Trainer(max_epochs=a.epochs, accelerator="gpu" if gpus else "cpu", devices=gpus if gpus else 1, strategy="ddp_find_unused_parameters_false" if gpus > 1 else "auto",
-                         precision=a.precision if gpus else "32-true", callbacks=[ck, EarlyStopping("validation_loss", patience=a.patience), ValPeak(), EpochTime()], logger=CSVLogger(str(out), name="logs"),
-                         enable_progress_bar=True, log_every_n_steps=50)
+                         precision=a.precision if gpus else "32-true", callbacks=[ck, EarlyStopping("validation_loss", patience=a.patience), ValPeak(), EpochTime(), PrintEpoch()], logger=CSVLogger(str(out), name="logs"),
+                         enable_progress_bar=False, log_every_n_steps=50)
     t0 = time.time(); trainer.fit(model, DataLoader(tr, shuffle=True, drop_last=True, **kw), DataLoader(va, shuffle=False, **kw))
     if trainer.is_global_zero:
         best = ElectrodeTokenPL.load_from_checkpoint(ck.best_model_path, region_pos=region_positions())
