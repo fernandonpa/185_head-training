@@ -42,7 +42,7 @@ BRANCH = "main"
 
 QUICK_TEST = False          # True: tiny dry run of the whole pipeline (a few minutes)
 
-N_TRAIN = 8000              # source sets for training + validation (seed 0; 8000 = the 185-electrode runs)
+N_TRAIN = 8000              # source sets for training + validation (seed 0; 8000 = the 185-electrode runs). Large sets are generated in chunks of CHUNK samples (step 2), so the Kaggle disk is no limit
 N_TEST = 2000               # source sets for testing (seed 1)
 SEED_TRAIN, SEED_TEST = 0, 1
 N_VAL = 1000                # held-out sources for validation (split by source); the other N_TRAIN - N_VAL train
@@ -113,20 +113,42 @@ run([sys.executable, REPO_DIR / "kaggle_185" / "check_config_185.py"], "config_c
 (RESULTS / "run_manifest.json").write_text(json.dumps(dict(created=time.strftime("%Y-%m-%d %H:%M:%S"), git_commit=COMMIT, python=platform.python_version(), torch=torch.__version__, gpus=[torch.cuda.get_device_name(i) for i in range(n_gpus)],
     settings=dict(N_TRAIN=N_TRAIN, N_TEST=N_TEST, N_VAL=N_VAL, N_EPOCHS=N_EPOCHS, BATCH_PER_GPU=BATCH_PER_GPU, NUM_WORKERS=NUM_WORKERS, PRECISION=PRECISION, SNR=[SNR_LO, SNR_HI], TRAIN_REAL=TRAIN_REAL)), indent=2))
 ''')
-md("## 2. Generate the SEREEGA sources, keep only the source activity, delete the EEG files")
+md("## 2. Generate the SEREEGA sources in chunks, keep only the source activity, delete the EEG files of every chunk at once")
+md("""A full SEREEGA sample (EEG, sources, metadata) takes about 1.4 MB, so all files of a large training set do not fit on Kaggle (20 GB in `/kaggle/working`). The sources are therefore generated in **chunks of `CHUNK` samples** (about 3 GB each): every chunk is generated with its own seed (`SEED_TRAIN + 1000 * k`, never the test seed), converted to a compact source store (about 0.17 MB per sample) and its files are deleted immediately. At most `N_PARALLEL` chunks exist on the disk at the same time. The chunk stores are merged into one training store. The test set (seed `SEED_TEST`) is generated the same way.""")
 code('''
-run([sys.executable, REPO_DIR / "kaggle_185" / "generate_data_185.py", "--root", DATA_ROOT, "--logs_dir", LOGS, "--n_train", N_TRAIN, "--n_test", N_TEST,
-     "--train_name", TRAIN_NAME, "--test_name", TEST_NAME, "--seed_train", SEED_TRAIN, "--seed_test", SEED_TEST], "data_generation.log", cwd=REPO_DIR)
-SIMU = DATA_ROOT / "simulation" / "fsaverage" / "constrained" / "standard_1020" / "fsav_994" / "simu"
+from concurrent.futures import ThreadPoolExecutor
+CHUNK = 2000                                  # samples generated at a time (about 3 GB of files); lower it if the disk is still too small
+N_PARALLEL = 2                                # chunks generated at the same time (the machine has 4 CPU cores)
+CHUNK = min(CHUNK, N_TRAIN)
+chunks = [(f"train_c{k}", min(CHUNK, N_TRAIN - k * CHUNK), SEED_TRAIN + 1000 * k) for k in range(-(-N_TRAIN // CHUNK))]
+assert SEED_TEST not in [c[2] for c in chunks] and len({c[2] for c in chunks}) == len(chunks), "every chunk needs its own seed, different from the test seed"
+jobs = [(TEST_NAME, N_TEST, SEED_TEST, STORE_TEST)] + [(nm, n, sd, TEMP / f"{nm}.npz") for nm, n, sd in chunks]
 MT = REPO_DIR / "model_training"
-# the loader tests need the generated files: run them on the first 40 samples before they are deleted
-run([sys.executable, "-m", "electrode_token.test_loader", DATA_ROOT, TRAIN_NAME, 40], "loader_tests.log", cwd=MT, env=dict(PYTHONPATH=str(MT)))
-run([sys.executable, "-m", "electrode_token.sources", SIMU / TRAIN_NAME, N_TRAIN, STORE_TRAIN], "compact_train.log", cwd=MT, env=dict(PYTHONPATH=str(MT)))
-run([sys.executable, "-m", "electrode_token.sources", SIMU / TEST_NAME, N_TEST, STORE_TEST], "compact_test.log", cwd=MT, env=dict(PYTHONPATH=str(MT)))
+
+def generate(job):
+    nm, n, sd, out = job
+    cmd = [sys.executable, REPO_DIR / "kaggle_token" / "generate_store_chunk.py", "--root", TEMP / f"data_{nm}", "--logs_dir", LOGS, "--name", nm, "--n", n, "--seed", sd, "--out", out]
+    if nm == chunks[0][0]: cmd += ["--loader_test", 40]          # the loader tests need the generated files: run on the first 40 samples of the first chunk before they are deleted
+    t0 = time.time(); cmd = [str(c) for c in cmd]
+    with open(LOGS / f"chunk_{nm}.log", "w", encoding="utf-8") as log:
+        r = subprocess.run(cmd, cwd=REPO_DIR, env=dict(os.environ, PYTHONUNBUFFERED="1"), stdout=log, stderr=subprocess.STDOUT, text=True)
+    if r.returncode != 0:
+        tail = "".join(open(LOGS / f"chunk_{nm}.log", encoding="utf-8", errors="replace").readlines()[-15:])
+        raise RuntimeError(f"{nm} failed ({r.returncode}); free disk (GB): {shutil.disk_usage(str(TEMP)).free / 2**30:.1f}; last lines:" + chr(10) + tail)
+    print(f"[{time.strftime('%H:%M:%S')}] {nm}: {n} samples, seed {sd} done in {(time.time() - t0) / 60:.1f} min | free disk {shutil.disk_usage(str(TEMP)).free / 2**30:.1f} GB", flush=True)
+    return nm
+
+t0 = time.time()
+with ThreadPoolExecutor(N_PARALLEL) as ex:
+    list(ex.map(generate, jobs))
+STEP_TIMES["data_generation"] = time.time() - t0
+# one training store from the chunks (in chunk order), then delete the chunk stores
+run([sys.executable, "-m", "electrode_token.sources", "merge", STORE_TRAIN, *[TEMP / f"{nm}.npz" for nm, _, _ in chunks]], "merge_train.log", cwd=MT, env=dict(PYTHONPATH=str(MT)))
+for nm, _, _ in chunks: (TEMP / f"{nm}.npz").unlink()
 for p in (STORE_TRAIN, STORE_TEST):
     print(p.name, f"{p.stat().st_size / 2**20:.0f} MB")
-shutil.copy(DATA_ROOT / "data_manifest.json", RESULTS / "data_manifest.json") if (DATA_ROOT / "data_manifest.json").exists() else None
-shutil.rmtree(DATA_ROOT)                                                 # the EEG files are not needed any more
+(RESULTS / "data_manifest.json").write_text(json.dumps(dict(n_train=N_TRAIN, n_test=N_TEST, chunk=CHUNK, train_chunks=[dict(name=nm, n=n, seed=sd) for nm, n, sd in chunks], test=dict(name=TEST_NAME, n=N_TEST, seed=SEED_TEST),
+                                                          note="per-chunk fingerprints and statistics: logs/chunk_<name>.json"), indent=2))
 print("generated SEREEGA files deleted; free disk (GB):", round(shutil.disk_usage(str(TEMP)).free / 2**30, 1))
 ''')
 md("## 3. Train on random layouts (a new layout and noise level every time a source is used)")

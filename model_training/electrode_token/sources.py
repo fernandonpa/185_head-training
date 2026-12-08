@@ -76,8 +76,18 @@ def compact(simu_dir: str | Path, n: int, out: str | Path) -> None:
              np_off=np.array(np_off, np.int64), seed_val=np.array(seeds, np.int16), patch_off=np.array(p_off, np.int64), patch_val=np.array(p_val, np.int16))
 
 
+def merge(paths: list, out: str | Path) -> None:
+    """Concatenate several store files (chunks generated one after the other) into one store; sample order = order of `paths`."""
+    zs = [np.load(p) for p in paths]; cat = lambda k: np.concatenate([z[k] for z in zs])
+    shift = lambda off, lens: np.concatenate([[0]] + [z[off][1:] + base for z, base in zip(zs, np.cumsum([0] + [l for l in lens[:-1]]))])
+    np.savez(out, offsets=shift("offsets", [len(z["index"]) for z in zs]), index=cat("index"), data=cat("data"), scale=cat("scale"),
+             np_off=shift("np_off", [len(z["seed_val"]) for z in zs]), seed_val=cat("seed_val"), patch_off=shift("patch_off", [len(z["patch_val"]) for z in zs]), patch_val=cat("patch_val"))
+
+
 if __name__ == "__main__":
-    import argparse
-    ap = argparse.ArgumentParser(description="python -m electrode_token.sources <SEREEGA simu folder> <n> <out.npz>")
+    import argparse, sys
+    if len(sys.argv) > 1 and sys.argv[1] == "merge":                      # python -m electrode_token.sources merge <out.npz> <chunk1.npz> <chunk2.npz> ...
+        merge(sys.argv[3:], sys.argv[2]); print("written", sys.argv[2], "from", len(sys.argv) - 3, "chunks"); raise SystemExit(0)
+    ap = argparse.ArgumentParser(description="python -m electrode_token.sources <SEREEGA simu folder> <n> <out.npz>   |   python -m electrode_token.sources merge <out.npz> <chunks...>")
     ap.add_argument("simu_dir"); ap.add_argument("n", type=int); ap.add_argument("out"); a = ap.parse_args()
     compact(a.simu_dir, a.n, a.out); print("written", a.out)
