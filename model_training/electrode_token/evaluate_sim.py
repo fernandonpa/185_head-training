@@ -16,6 +16,7 @@ from .data import ElectrodeTokenDataset, collate
 from .metrics import peak_metrics, region_distance_matrix
 from .model import ElectrodeTokenPL, region_positions
 from .sources import SourceStore
+from .team_metrics import load_neighbors, load_positions, sample_metrics
 from .validation_layouts import heldout_layouts
 
 
@@ -26,18 +27,29 @@ def load_model(ckpt: str, device: str):
 
 
 @torch.no_grad()
-def evaluate(model, store, pool, sets, snrs, n, device, batch=32, seed=777, workers=0):
+def evaluate(model, store, pool, sets, snrs, n, device, batch=32, seed=777, workers=0, n_full=200):
+    """Peak metrics on n sources per (layout set, SNR); the team's metrics (LE, time error, nMSE, AUC, PSNR; slower) on the first n_full of them."""
     D = region_distance_matrix().to(device); rows = []; t0 = time.time()
+    full = n_full > 0 and store.has_meta
+    if n_full > 0 and not store.has_meta: print("WARNING: the store has no seeds / patches, the team's metrics are skipped", flush=True)
+    if full: nb, spos = load_neighbors(), load_positions()
     for name, lays in sets.items():
         for snr in snrs:
             ds = ElectrodeTokenDataset(store, pool, None, indices=np.arange(min(n, len(store))), mode="fixed", seed=seed, layout=lays, snr_db=snr)
-            acc = {k: [] for k in ("hit", "le_peak", "le_nearest", "cos")}
+            acc = {k: [] for k in ("hit", "le_peak", "le_nearest", "cos")}; fm = []
             for b in DataLoader(ds, batch_size=batch, collate_fn=collate, num_workers=workers, pin_memory=torch.cuda.is_available()):
                 b = {k: v.to(device) for k, v in b.items()}
                 pred = model(b["eeg"], b["pos"], b["mask"])
                 for k, v in peak_metrics(pred.float(), b["src"], D).items(): acc[k].append(v.cpu())
+                if full:
+                    for j in range(pred.shape[0]):
+                        if len(fm) >= n_full: break
+                        msk = b["mask"][j]; G = torch.from_numpy(pool.leadfield(b["layout"][j][msk].cpu().numpy())).float()
+                        sd, pt = store.seeds_patches(int(b["sample"][j]))
+                        fm.append(sample_metrics(pred[j].float().cpu(), b["src"][j].float().cpu(), b["eeg"][j][msk].float().cpu(), G, sd, pt, spos, nb))
             r = {k: float(torch.cat(v).mean()) for k, v in acc.items()}
             rows.append(dict(layout_set=name, n_layouts=len(lays), electrodes=int(np.mean([len(l) for l in lays])), snr_db=snr, n_samples=len(ds), cos_sim=r["cos"], peak_hit=r["hit"], le_peak_mm=r["le_peak"], le_nearest_mm=r["le_nearest"]))
+            if fm: rows[-1].update(n_full=len(fm), **{k: float(np.mean([f[k] for f in fm])) for k in fm[0]})
             print(rows[-1], f"| {(time.time() - t0) / 60:.1f} min", flush=True)
     return pd.DataFrame(rows)
 
@@ -53,21 +65,22 @@ def shard_sets(sets: dict, k: int, i: int) -> dict:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--ckpt", required=True); ap.add_argument("--store", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--n", type=int, default=500); ap.add_argument("--snrs", type=float, nargs="+", default=[10, 5, 15, 0, 20]); ap.add_argument("--workers", type=int, default=2); ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    ap.add_argument("--batch", type=int, default=32); ap.add_argument("--n_shards", type=int, default=1, help="number of layout-set groups (one process / GPU each)"); ap.add_argument("--shard", type=int, default=-1)
+    ap.add_argument("--batch", type=int, default=32); ap.add_argument("--n_full", type=int, default=200, help="sources per (layout set, SNR) for the team's metrics (LE, time error, nMSE, AUC, PSNR); 0 = skip"); ap.add_argument("--n_shards", type=int, default=1, help="number of layout-set groups (one process / GPU each)"); ap.add_argument("--shard", type=int, default=-1)
     ap.add_argument("--all_gpus", action="store_true", help="start one process per visible GPU and merge the results"); a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     if a.all_gpus and torch.cuda.device_count() > 1:                  # one worker process per GPU, each with its own data-loading workers
         k = torch.cuda.device_count(); procs = []
         for i in range(k):
             cmd = [sys.executable, "-m", "electrode_token.evaluate_sim", "--ckpt", a.ckpt, "--store", a.store, "--out", str(out), "--n", str(a.n), "--snrs", *map(str, a.snrs), "--workers", str(a.workers),
-                   "--batch", str(a.batch), "--n_shards", str(k), "--shard", str(i), "--device", f"cuda:{i}"]
+                   "--batch", str(a.batch), "--n_full", str(a.n_full), "--n_shards", str(k), "--shard", str(i), "--device", f"cuda:{i}"]
             procs.append(subprocess.Popen(cmd, env=dict(os.environ, PYTHONUNBUFFERED="1")))
         if any(p.wait() for p in procs): raise SystemExit("an evaluation process failed")
         df = pd.concat([pd.read_csv(out / f"sim_eval_shard{i}.csv") for i in range(k)], ignore_index=True)
     else:
         pool, sets = heldout_layouts(); store = SourceStore(a.store); model = load_model(a.ckpt, a.device)
         if a.n_shards > 1: sets = shard_sets(sets, a.n_shards, a.shard)
-        df = evaluate(model, store, pool, sets, a.snrs, a.n, a.device, batch=a.batch, workers=a.workers)
+        df = evaluate(model, store, pool, sets, a.snrs, a.n, a.device, batch=a.batch, workers=a.workers, n_full=a.n_full)
         if a.n_shards > 1: df.to_csv(out / f"sim_eval_shard{a.shard}.csv", index=False); raise SystemExit(0)
     df.to_csv(out / "sim_eval_heldout_layouts.csv", index=False)
-    print(df.pivot(index="layout_set", columns="snr_db", values="le_peak_mm").round(1).to_string())
+    for col in ("le_peak_mm", "peak_hit", "loc_error_mm", "time_error_ms", "nmse", "auc", "psnr_db"):
+        if col in df: print(f"\n{col}"); print(df.pivot(index="layout_set", columns="snr_db", values=col).round(2).to_string())

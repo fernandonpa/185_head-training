@@ -26,6 +26,12 @@ for k, idx in real.items():
 out = d.parent / "store_test.npz"; compact(d, n, out); st = SourceStore(out)
 err = max(np.abs(st.dense(i - 1) - sereega_dense(d, i)).max() / np.abs(sereega_dense(d, i)).max() for i in range(1, n + 1))
 check("compact store reproduces the SEREEGA sources (float16)", err < 2e-3, f"max rel error {err:.1e}")
+import json
+bad = 0
+for i in range(1, n + 1):
+    md = json.load(open(d / "md" / f"{i}_md_json_flie.json")); sd = md["seeds"]; sd = [sd] if isinstance(sd, int) else list(sd); sps, pts = st.seeds_patches(i - 1)
+    bad += int(sps != [int(x) for x in sd] or any(not np.array_equal(pts[k], np.asarray(md["act_src"][f"patch_{k + 1}"])) for k in range(len(sd))))
+check("store keeps the seeds and patches of the generator's metadata", bad == 0, f"{bad} samples differ")
 check("store size per sample (MB)", True, f"{out.stat().st_size / n / 2**20:.2f}")
 
 # 3 G(layout) @ S equals the stored EEG of the generator for the 60sub layout

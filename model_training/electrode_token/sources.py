@@ -20,6 +20,9 @@ class SourceStore:
         z = np.load(path)
         self.offsets, self.index, self.data, self.scale = z["offsets"], z["index"].astype(np.int64), z["data"], z["scale"]
         self.n = len(self.offsets) - 1
+        self.has_meta = "seed_val" in z.files                                    # seeds / patches of the sources (needed by the team-style metrics)
+        if self.has_meta:
+            self.np_off, self.seed_val, self.patch_off, self.patch_val = z["np_off"], z["seed_val"], z["patch_off"], z["patch_val"]
 
     def __len__(self):
         return self.n
@@ -30,6 +33,13 @@ class SourceStore:
         S = np.zeros((N_REGIONS, N_TIMES), np.float32)
         S[self.index[a:b]] = self.data[a:b].astype(np.float32) * self.scale[i]
         return S
+
+    def seeds_patches(self, i: int) -> tuple[list[int], list[np.ndarray]]:
+        """Seed region and member regions of every patch of sample i (as in the generator's metadata: 'seeds' and 'act_src')."""
+        if not self.has_meta:
+            raise RuntimeError("this store has no seeds / patches: regenerate it with the current electrode_token.sources")
+        a, b = self.np_off[i], self.np_off[i + 1]
+        return [int(x) for x in self.seed_val[a:b]], [self.patch_val[self.patch_off[p]:self.patch_off[p + 1]].astype(np.int64) for p in range(a, b)]
 
     def active(self, i: int) -> np.ndarray:
         return self.index[self.offsets[i]:self.offsets[i + 1]]
@@ -53,10 +63,17 @@ def compact(simu_dir: str | Path, n: int, out: str | Path) -> None:
     """Convert samples 1..n of a SEREEGA folder into one store file."""
     simu_dir = Path(simu_dir)
     offs, idx, rows, scale = [0], [], [], []
+    np_off, seeds, p_off, p_val = [0], [], [0], []
     for i in range(1, n + 1):
+        md = json.load(open(simu_dir / "md" / f"{i}_md_json_flie.json")); sd = md["seeds"]; sd = [sd] if isinstance(sd, int) else list(sd)
+        pats = [md["act_src"][f"patch_{p + 1}"] for p in range(len(sd))]
+        pats = [[q] if isinstance(q, int) else list(q) for q in pats]
+        seeds += [int(x) for x in sd]; np_off.append(np_off[-1] + len(sd))
+        for q in pats: p_val += [int(x) for x in q]; p_off.append(p_off[-1] + len(q))
         S = sereega_dense(simu_dir, i); act = np.where(np.abs(S).max(axis=1) > 0)[0]; m = float(np.abs(S).max())
         idx.append(act.astype(np.int16)); rows.append((S[act] / m).astype(np.float16)); scale.append(m); offs.append(offs[-1] + len(act))
-    np.savez(out, offsets=np.array(offs, np.int64), index=np.concatenate(idx), data=np.concatenate(rows), scale=np.array(scale, np.float32))
+    np.savez(out, offsets=np.array(offs, np.int64), index=np.concatenate(idx), data=np.concatenate(rows), scale=np.array(scale, np.float32),
+             np_off=np.array(np_off, np.int64), seed_val=np.array(seeds, np.int16), patch_off=np.array(p_off, np.int64), patch_val=np.array(p_val, np.int16))
 
 
 if __name__ == "__main__":
