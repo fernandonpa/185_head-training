@@ -24,13 +24,10 @@ Then **Run All**.
 | 3 | dual-GPU check: the same region range run once on a single GPU and once split across both, to measure the actual speedup from sharding (not just assume 2x) |
 | 4 | correctness/format check: generate **one** region's full output (60s, 6 chunks) the same way the real pipeline would, and sanity-check the saved `.mat` files |
 | 5 | statistical sanity check (spike detection, amplitude ranges) via `validate_gpu_vs_cpu.py --gpu_only` |
+| 6 | **generate the real dataset**: `TARGET_SAMPLES` spike data points spread across all 994 regions, via `generate_nmm_samples_gpu.py` (skips the MATLAB raw-extraction step entirely -- see its docstring), split across both GPUs, with a progress bar updated at least every 100 samples |
 
-For an actual full-dataset run (not covered by this notebook, which only tests speed/correctness): launch
-`generate_tvb_data_gpu.py` once per GPU with disjoint `--a_start`/`--a_end` ranges and `--device cuda:0` /
-`--device cuda:1`, the same pattern as step 3's dual-GPU cell.
-
-This does **not** generate a full dataset -- it is a speed + correctness test, so the next step (after
-reviewing these numbers) can be deciding the batch size / region range for a real run.
+Steps 1-5 are a speed + correctness test on a small amount of work; step 6 is the actual generation run,
+sized by the one `TARGET_SAMPLES` variable at the top of its cell.
 """)
 
 code('''
@@ -54,7 +51,8 @@ if not REPO.is_dir():
 else:
     subprocess.run(["git", "-C", str(REPO), "reset", "-q", "--hard", f"origin/{BRANCH}"], check=True)
 print("repo commit", subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], text=True).strip())
-for f in ("jansen_rit_gpu.py", "generate_tvb_data_gpu.py", "validate_gpu_vs_cpu.py"):
+for f in ("jansen_rit_gpu.py", "generate_tvb_data_gpu.py", "validate_gpu_vs_cpu.py", "spike_extraction.py",
+          "generate_nmm_samples_gpu.py"):
     assert (NMM / f).is_file(), f"missing in the repo: {NMM / f}"
 assert (REPO / "anatomy" / "connectivity_998.zip").is_file(), "connectivity_998.zip missing"
 sys.path.insert(0, str(NMM))
@@ -151,6 +149,64 @@ md("## 5. Statistical sanity check (spike detection, amplitude ranges, spectral 
 code('''
 subprocess.run([sys.executable, "validate_gpu_vs_cpu.py", "--region", "0", "--duration_ms", "10000",
                 "--device", "cuda", "--gpu_only"], cwd=str(NMM), check=True)
+''')
+
+md("""## 6. Generate the real dataset: N spike samples spread across all 994 regions
+
+**`TARGET_SAMPLES` is the one number to change for a different run size.** Each region stops being
+simulated as soon as it has `ceil(TARGET_SAMPLES / 994)` usable spikes (not a fixed 60s), so this is
+far cheaper than generating the full raw dataset. Splits the region range across both GPUs if
+`n_gpus == 2`. Prints a combined progress update (saved so far, elapsed, rate, ETA) at least every
+100 samples, and drives a `tqdm` bar in the notebook from the same numbers.""")
+code('''
+TARGET_SAMPLES = 10_000      # <-- the only thing you need to change for a different dataset size
+SNR_DB = 15.0                 # matches process_raw_nmm.m's find_alpha(..., 15)
+PROGRESS_EVERY = 100
+
+try:
+    from tqdm.notebook import tqdm
+except ImportError:
+    from tqdm import tqdm
+
+N_REGIONS = 994
+devices = [f"cuda:{i}" for i in range(n_gpus)] if n_gpus >= 1 else ["cpu"]
+# split the region range across the available GPUs, each with its own share of TARGET_SAMPLES
+bounds = [round(i * N_REGIONS / len(devices)) for i in range(len(devices) + 1)]
+shares = [round(TARGET_SAMPLES * (bounds[i + 1] - bounds[i]) / N_REGIONS) for i in range(len(devices))]
+
+OUT = WORK / "nmm_samples_gpu"
+procs = []
+for k, device in enumerate(devices):
+    cmd = [sys.executable, "generate_nmm_samples_gpu.py", "--target_samples", str(shares[k]),
+           "--folder", f"shard{k}", "--out_dir", str(OUT), "--device", device,
+           "--snr_db", str(SNR_DB), "--progress_every", str(PROGRESS_EVERY), "--seed", str(k)]
+    logf = open(WORK / f"gen_shard{k}.log", "w")
+    procs.append((subprocess.Popen(cmd, cwd=str(NMM), stdout=logf, stderr=subprocess.STDOUT, text=True), logf, k))
+print(f"TARGET_SAMPLES={TARGET_SAMPLES}, split across {len(devices)} device(s): {list(zip(devices, shares))}")
+
+def shard_progress(k):
+    lines = [l for l in open(WORK / f"gen_shard{k}.log").read().splitlines() if l.startswith("PROGRESS") or l.startswith("DONE")]
+    if not lines:
+        return 0
+    return int(lines[-1].split()[1].split("/")[0])
+
+t0 = time.time()
+with tqdm(total=TARGET_SAMPLES, desc="NMM samples") as bar:
+    last_total = 0
+    while any(p.poll() is None for p, _, _ in procs):
+        time.sleep(5)
+        total_now = sum(shard_progress(k) for _, _, k in procs)
+        bar.update(total_now - last_total)
+        last_total = total_now
+    total_now = sum(shard_progress(k) for _, _, k in procs)
+    bar.update(total_now - last_total)
+for p, f, k in procs:
+    f.close()
+    assert p.returncode == 0, open(WORK / f"gen_shard{k}.log").read()[-3000:]
+elapsed = time.time() - t0
+saved = sum(shard_progress(k) for _, _, k in procs)
+print(f"done: {saved}/{TARGET_SAMPLES} samples in {elapsed:.1f}s ({saved/elapsed:.2f}/s) across {N_REGIONS} regions")
+print("output under:", OUT)
 ''')
 
 nb = dict(cells=C, metadata={"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python"}}, nbformat=4, nbformat_minor=5)
