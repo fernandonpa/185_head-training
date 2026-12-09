@@ -53,7 +53,9 @@ def load_th(p):
     sd = {k.replace("module.", "", 1): v for k, v in sd.items()}
     r = net.load_state_dict(sd, strict=True); print("TH-DeepSIF weights:", r, "| checkpoint keys:", [k for k in ck if k != "state_dict"][:8]); return net.eval().to(dev)
 
-team = {"ViT-ESI 75 (6000 train)": load_team("vit", a.vit or R + "/VIT_model.zip"), "DeepSIF 75 (6000 train)": load_team("deepsif", a.deepsif or R + "/DEEPSIF_model.zip")}
+team = {}                                          # only the models whose weights are given are evaluated
+if a.vit: team["ViT-ESI 75 (6000 train)"] = load_team("vit", a.vit)
+if a.deepsif: team["DeepSIF 75 (6000 train)"] = load_team("deepsif", a.deepsif)
 if a.prev_vit: team["ViT-ESI 75 (previous team original)"] = load_team("vit", a.prev_vit)
 th = load_th(a.th_weights)
 

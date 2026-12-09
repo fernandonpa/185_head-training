@@ -1,15 +1,14 @@
-# TH-DeepSIF vs ViT-ESI vs DeepSIF on the SEREEGA test set (75 electrodes, seed 1), Kaggle 2 x T4
+# TH-DeepSIF vs ViT-ESI (ours and the previous team's) on the SEREEGA test set (75 electrodes, seed 1), Kaggle 2 x T4
 
-`TH_DeepSIF_vs_ViTESI_75_kaggle.ipynb` generates the 2000-sample SEREEGA test set (the team's generator, seed 1, 75-electrode leadfield, 1-4 patches, 500 samples at 1000 Hz, 5 dB white noise) and tests four models on exactly the same noisy EEG:
+`TH_DeepSIF_vs_ViTESI_75_kaggle.ipynb` generates the 2000-sample SEREEGA test set (the team's generator, seed 1, 75-electrode leadfield, 1-4 patches, 500 samples at 1000 Hz, 5 dB white noise) and tests the models on exactly the same noisy EEG:
 
 | model | weights |
 |---|---|
-| TH-DeepSIF (Rong et al. 2026) | official release v1.0.0 (`model_weights.pt`, downloaded by the notebook) |
-| ViT-ESI 75 (ours, 6000 training samples) | `ours_VIT_model.zip` |
-| DeepSIF 75 (ours, 6000 training samples) | `ours_DEEPSIF_model.zip` |
-| ViT-ESI 75 (previous team, original) | `previous_team_VIT_model.pt` |
+| TH-DeepSIF (Rong et al. 2026) | official release v1.0.0 (`model_weights.pt`, 126.6 MB, too large for this repo: downloaded by the notebook) |
+| ViT-ESI 75 (ours, 6000 training samples) | `weights/ours_VIT_model.zip` (14 MB, in this repo) |
+| ViT-ESI 75 (previous team, original) | `weights/previous_team_VIT_model.pt` (14 MB, in this repo) |
 
-The three weight files are not in the repo: make a Kaggle dataset from them and add it as an input. Settings: Accelerator GPU T4 x2, Internet On. Then Run All (`QUICK_TEST = True` in the first cell = 64 samples).
+Our DeepSIF 75 was evaluated before and is not run again (`eval_sereega_test.py --deepsif` evaluates it if its weights are given). No dataset has to be attached. Settings: Accelerator GPU T4 x2, Internet On. Then Run All (`QUICK_TEST = True` in the first cell = 64 samples).
 
 * `eval_sereega_test.py` runs in two processes, one per GPU (every second sample each) and writes per-sample metrics: the team's `eval.py` metrics (localisation error, time error, nMSE, AUC, PSNR) and TH-DeepSIF's Otsu metrics (precision, sensitivity, symmetric localisation error).
 * `thdeepsif_network.py` is the authors' network (`bfinl/TH-DeepSIF`, BSD-3-Clause-Clear, licence in `THDEEPSIF_LICENSE.txt`).

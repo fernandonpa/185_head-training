@@ -5,9 +5,9 @@ def md(t): C.append(dict(cell_type="markdown", metadata={}, source=t.strip("\n")
 def code(t): C.append(dict(cell_type="code", metadata={}, execution_count=None, outputs=[], source=t.strip("\n").splitlines(True)))
 
 md("""
-# TH-DeepSIF vs ViT-ESI vs DeepSIF on the SEREEGA test set (75 electrodes, seed 1) -- Kaggle, 2 x T4
+# TH-DeepSIF vs ViT-ESI (ours and the previous team's) on the SEREEGA test set (75 electrodes, seed 1) -- Kaggle, 2 x T4
 
-**Before running**: Settings -> **Accelerator: GPU T4 x2**, **Internet: On**, and **Add Input**: a Kaggle dataset made from the three weight files `ours_VIT_model.zip`, `ours_DEEPSIF_model.zip`, `previous_team_VIT_model.pt` (they are not in the repo). The code (this folder) is cloned from the repo. Then **Run All**.
+**Before running**: Settings -> **Accelerator: GPU T4 x2**, **Internet: On**, No dataset has to be attached: the code and our and the previous team's ViT-ESI weights (`weights/`, 14 MB each) are cloned from the repo, and the TH-DeepSIF weights are downloaded from the authors' release. Then **Run All**.
 
 | Step | What happens |
 |---|---|
@@ -16,7 +16,7 @@ md("""
 | 3 | run the evaluation in **two processes, one per T4** (every second sample each); 5 dB white noise, same noisy EEG for all models |
 | 4 | merge, tables (all samples, by number of patches), timing, zip |
 
-Models: TH-DeepSIF (released weights), ViT-ESI 75 (ours, 6000 train), DeepSIF 75 (ours, 6000 train), ViT-ESI 75 (previous team original).
+Models: TH-DeepSIF (released weights), ViT-ESI 75 (ours, 6000 training samples, `weights/ours_VIT_model.zip`) and ViT-ESI 75 (previous team original, `weights/previous_team_VIT_model.pt`). Our DeepSIF was already evaluated and is not run again.
 """)
 
 code('''
@@ -46,10 +46,9 @@ else: subprocess.run(["git", "-C", str(REPO), "reset", "-q", "--hard", f"origin/
 print("repo commit", subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], text=True).strip())
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pytorch-lightning", "mne", "colorednoise", "scikit-image"], check=True)
 
-hits = glob.glob("/kaggle/input/**/ours_VIT_model.zip", recursive=True)
-assert hits, "attach the weights dataset (ours_VIT_model.zip, ours_DEEPSIF_model.zip, previous_team_VIT_model.pt) as an input of this notebook"
-W = Path(hits[0]).parent; print("weights dataset:", W, sorted(p.name for p in W.iterdir()))
-for n in ("ours_VIT_model.zip", "ours_DEEPSIF_model.zip", "previous_team_VIT_model.pt"): assert (W / n).is_file(), n
+W = REPO / "kaggle_thdeepsif_test" / "weights"; assert W.is_dir(), "push kaggle_thdeepsif_test/ (with weights/) to the repo first"
+print("weights:", W, sorted(p.name for p in W.iterdir()))
+for n in ("ours_VIT_model.zip", "previous_team_VIT_model.pt"): assert (W / n).is_file(), n
 CODE = REPO / "kaggle_thdeepsif_test"; assert (CODE / "eval_sereega_test.py").is_file(), "push kaggle_thdeepsif_test/ to the repo first"
 TH = WORK / "th_weights" / "model_weights.pt"; TH.parent.mkdir(exist_ok=True)
 if not TH.is_file(): urllib.request.urlretrieve(TH_URL, TH)
@@ -89,7 +88,7 @@ t = time.time()
 procs = []
 for k in range(n_gpus):
     cmd = [sys.executable, str(CODE / "eval_sereega_test.py"), "--repo", str(REPO), "--net_dir", str(CODE), "--store", str(STORE), "--th_weights", str(TH),
-           "--vit", str(W / "ours_VIT_model.zip"), "--deepsif", str(W / "ours_DEEPSIF_model.zip"), "--prev_vit", str(W / "previous_team_VIT_model.pt"),
+           "--vit", str(W / "ours_VIT_model.zip"), "--prev_vit", str(W / "previous_team_VIT_model.pt"),
            "--out", str(OUT), "--n", str(N_EVAL), "--snr", str(SNR), "--batch", str(BATCH), "--shard", str(k), "--nshards", str(n_gpus), "--device", f"cuda:{k}", "--threads", "2"]
     logf = open(OUT / f"eval_shard{k}.log", "w")
     procs.append((subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, text=True), logf))
