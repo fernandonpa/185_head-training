@@ -51,13 +51,13 @@ def fold_regions(data: np.ndarray, reg_reshape: bool) -> np.ndarray:
 
 
 def run_chunk(region_ids: list[int], folder_name: str, out_root: Path, conn, device: str, reg_reshape: bool,
-              seed: int | None) -> None:
+              seed: int | None, chunk_ms: float = CHUNK_MS, n_chunks: int = N_CHUNKS) -> None:
     net = JansenRitNetworkGPU(conn, elevated_regions=region_ids, device=device, seed=seed)
     for region_id in region_ids:
         (out_root / folder_name / f"a{region_id}").mkdir(parents=True, exist_ok=True)
 
-    for chunk_idx in range(N_CHUNKS):
-        raw = net.run_ms(CHUNK_MS)                       # (n_steps, 998, batch), GPU
+    for chunk_idx in range(n_chunks):
+        raw = net.run_ms(chunk_ms)                        # (n_steps, 998, batch), GPU
         raw = raw.to("cpu").numpy().astype(np.float32)
         t = np.arange(raw.shape[0], dtype=np.float64) * net.dt
         for b, region_id in enumerate(region_ids):
@@ -79,7 +79,10 @@ def main() -> None:
     parser.add_argument("--batch_chunk", type=int, default=128,
                          help="how many regions to simulate together on the GPU per pass; lower this if you hit "
                               "out-of-memory (buffer memory grows ~linearly with this)")
-    parser.add_argument("--device", type=str, default="cuda", choices=["cuda", "cpu"])
+    parser.add_argument("--device", type=str, default="cuda",
+                         help="'cuda', 'cpu', or a specific GPU like 'cuda:0' / 'cuda:1' -- for multi-GPU runs, "
+                              "launch one process per GPU with disjoint --a_start/--a_end ranges, each pinned "
+                              "to its own device (see kaggle_nmm_gpu/'s dual-GPU cell for the pattern)")
     parser.add_argument("--no_reg_reshape", action="store_true",
                          help="skip folding regions 994-997 into 7,325,921,949 (matches generate_tvb_data.py's "
                               "reg_reshape=False path)")
@@ -87,6 +90,11 @@ def main() -> None:
                          "TVB's numpy RandomState -- see jansen_rit_gpu.py docstring)")
     parser.add_argument("--anatomy_dir", type=str, default=str(REPO_ROOT / "anatomy"),
                          help="directory containing connectivity_998.zip (default: repo root's anatomy/)")
+    parser.add_argument("--chunk_ms", type=float, default=CHUNK_MS,
+                         help="simulated ms per chunk (default 10s, matching generate_tvb_data.py); lower this "
+                              "for a quick timing/correctness probe instead of a real 60s-per-region run")
+    parser.add_argument("--n_chunks", type=int, default=N_CHUNKS,
+                         help="number of chunks per region (default 6 -> 60s total, matching generate_tvb_data.py)")
     args = parser.parse_args()
 
     out_root = Path(args.out_dir)
@@ -98,7 +106,8 @@ def main() -> None:
     for i in range(0, len(region_ids), args.batch_chunk):
         chunk = region_ids[i:i + args.batch_chunk]
         t0 = time.time()
-        run_chunk(chunk, args.folder, out_root, conn, args.device, not args.no_reg_reshape, args.seed)
+        run_chunk(chunk, args.folder, out_root, conn, args.device, not args.no_reg_reshape, args.seed,
+                  args.chunk_ms, args.n_chunks)
         print(f"regions {chunk[0]}-{chunk[-1]} ({len(chunk)}): {time.time() - t0:.1f}s", flush=True)
     print(f"Total_time {time.time() - start_time:.1f}s for {len(region_ids)} regions")
 

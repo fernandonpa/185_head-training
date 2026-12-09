@@ -96,7 +96,8 @@ class JansenRitNetworkGPU:
 
     def __init__(self, conn: Connectivity, elevated_regions: list[int], device: str = "cuda", dt: float = DT_MS,
                  speed: float = SPEED, seed: int | None = None):
-        self.device = torch.device(device if (device != "cuda" or torch.cuda.is_available()) else "cpu")
+        wants_cuda = device == "cuda" or device.startswith("cuda:")
+        self.device = torch.device(device if (not wants_cuda or torch.cuda.is_available()) else "cpu")
         self.dt = dt
         self.n = conn.n_regions
         self.batch = len(elevated_regions)
