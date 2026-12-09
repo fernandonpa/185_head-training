@@ -19,3 +19,12 @@ Notes for reading the results
 * TH-DeepSIF was trained on 1 or 2 sources (NMM-simulated high-frequency oscillations, 500 Hz); the 1- and 2-patch rows are the fair comparison for it, the 3- and 4-patch samples are outside its training range.
 * TH-DeepSIF input: the 1000 Hz sample is low-pass filtered and decimated to 500 Hz (250 samples), then the preprocessing of its own loader (time-mean and channel-mean removal, divide by the maximum); its output is interpolated back to 500 time points.
 * The 75-electrode leadfield of this repo equals TH-DeepSIF's `fwd_small` with the `--inv_lfd 1` sign convention of its README (21 regions flipped), so both use the same head model.
+
+## Second notebook: ViT-ESI on the TH-DeepSIF simulated trials
+
+`TH_DeepSIF_data_validation_kaggle.ipynb` evaluates our ViT-ESI and the previous team's ViT-ESI on the 2 x 1000 simulated trials published with TH-DeepSIF (figshare 10.6084/m9.figshare.33496762; Jansen-Rit neural-mass sources, not SEREEGA), stored as the Kaggle dataset `praneethanjana/th-deepsif-validation-data` (add it as an input; GPU T4 x2, Internet On). Code: `eval_thdeepsif_data.py` (one process per GPU).
+
+* The deposit has only the source activity; the scalp EEG is rebuilt like the authors' loader (`HFOEEGBuildEvalJR`): leadfield x sources, per-channel 1/f noise at the trial SNR, average reference, max normalisation, 80-240 Hz band-pass ("band" input; "wide" = unfiltered), 450 samples at 500 Hz. The interictal spike the authors add to half of the trials is not reproduced (their source bank is not published).
+* The ViT-ESI models need 500 samples at 1000 Hz: the EEG is up-sampled x2 and a 500-sample window centred on the source peak is used.
+* Metrics: the authors' (Otsu region, precision, sensitivity, localisation error) and the team's (localisation error, time error, nMSE, AUC, PSNR), per condition (single / two source) and per SNR (5, 10, 15, 20 dB), mean and median.
+* TH-DeepSIF is also run once as a reference to check the rebuilt pipeline (paper: about 5 mm single source, 9 mm two source).
