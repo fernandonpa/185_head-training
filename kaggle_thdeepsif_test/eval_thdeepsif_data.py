@@ -5,7 +5,8 @@ deposited.  It is rebuilt exactly as the authors' evaluation loader (`HFOEEGBuil
     eeg = leadfield (75 x 994, anatomy/leadfield_75_20k.mat = their fwd_small with --inv_lfd 1) @ nmm,
     per-channel 1/f (pink) noise at the trial SNR (their `add_pink_noise_to_channels`; the paper text says white noise, the released code uses pink),
     remove the time mean of every channel, then the channel mean (average reference), divide by the maximum,
-    [variant "band": 80-240 Hz zero-phase Butterworth band-pass (order 5); variant "wide": no filter], drop 25 samples at both ends (450 samples, 900 ms).
+    [input variants: "band" = 80-240 Hz zero-phase Butterworth band-pass (order 5); "low" = 1-20 Hz band-pass (the band our models were trained on); "wide" = no filter],
+    drop 25 samples at both ends (450 samples, 900 ms).
 Ground truth = the source activity of the patch regions only, band-passed 80-240 Hz and cropped the same way.
 NOT reproduced: the interictal spike that the authors add to half of the trials (it needs their NMM bank `test_998_snr15_nmm_all.h5`, not deposited), so every trial here is
 an HFO without added spike.
@@ -37,8 +38,10 @@ ap.add_argument("--data_root", required=True, help="folder that contains the two
 ap.add_argument("--out", required=True); ap.add_argument("--vit", default="", help="our ViT-ESI 75 weights"); ap.add_argument("--prev_vit", default="", help="previous team ViT-ESI 75 weights")
 ap.add_argument("--th_weights", default="", help="TH-DeepSIF weights (reference run); empty = skip")
 ap.add_argument("--n", type=int, default=1000, help="trials per condition"); ap.add_argument("--shard", type=int, default=0); ap.add_argument("--nshards", type=int, default=1)
+ap.add_argument("--inputs", default="wide,band,low", help="comma-separated input versions to run: wide, band (80-240 Hz), low (1-20 Hz)")
 ap.add_argument("--device", default="cpu"); ap.add_argument("--threads", type=int, default=2); ap.add_argument("--noise_seed", type=int, default=2000)
 a = ap.parse_args()
+INPUTS = [s.strip() for s in a.inputs.split(",") if s.strip()]; assert set(INPUTS) <= {"wide", "band", "low"}, INPUTS
 torch.set_num_threads(a.threads); dev = torch.device(a.device); os.makedirs(a.out, exist_ok=True)
 
 # ----------------------------------------------------------------------------------------------- models
@@ -99,9 +102,10 @@ def build(nmm, snr, patches, seed):
     eeg = add_pink_noise_to_channels(G @ nmm.T, snr).T                      # (500, 75)
     eeg = eeg - eeg.mean(0, keepdims=True); eeg = eeg - eeg.mean(1, keepdims=True); eeg = eeg / np.abs(eeg).max()
     wide, band = np.ascontiguousarray(eeg[25:-25]), np.ascontiguousarray(bandpass(eeg, 80, 240, 500)[25:-25])
+    low = np.ascontiguousarray(bandpass(eeg, 1, 20, 500)[25:-25])                  # variant "low": 1-20 Hz (the band our models were trained on)
     g = np.zeros_like(nmm); lb = np.unique(np.concatenate(patches)); g[:, lb] = nmm[:, lb]
     g = np.ascontiguousarray(bandpass(g, 80, 240, 500)[25:-25]); g = g / np.abs(g).max()
-    return wide, band, g                                                      # (450, 75), (450, 75), (450, 994)
+    return wide, band, low, g                                                 # (450, 75) x3, (450, 994)
 
 # ----------------------------------------------------------------------------------------------- metrics
 def otsu_metrics(jh, pks, half, patches):                  # jh (994, T); pks: peak sample of every source in the time axis of jh; half: window half-width
@@ -126,18 +130,21 @@ conds = {c: find_condition(c) for c in ("single_source", "two_source")}
 jobs = [(c, i) for c in conds for i in range(1, a.n + 1)][a.shard::a.nshards]; rows = []; t0 = time.time(); tt = dict(data=0., infer=0., score=0.)
 for k, (c, i) in enumerate(jobs):
     _t = time.time(); cdir, meta = conds[c]; nmm, snr, seeds, patches = load_trial(cdir, meta, i)
-    wide, band, g = build(nmm, snr, patches, a.noise_seed + (0 if c == "single_source" else 100000) + i)
+    wide, band, low, g = build(nmm, snr, patches, a.noise_seed + (0 if c == "single_source" else 100000) + i)
     pks = [int(np.argmax(np.abs(g[:, s]))) for s in seeds]; tt["data"] += time.time() - _t
     base = dict(condition=c, trial=i, snr_db=snr, n_sources=len(seeds))
-    if th is not None:                                     # TH-DeepSIF at 500 Hz, 450 samples, input = band-passed EEG (--highpassed_eeg 80)
-        _t = time.time()
-        with torch.no_grad(): jh = th(torch.from_numpy(band).float().unsqueeze(1).to(dev))[0].cpu().numpy().T.astype(np.float64)    # input (T, batch=1, 75) -> output (1, T, 994) -> (994, 450)
-        tt["infer"] += time.time() - _t; _t = time.time()
-        rows.append(dict(**base, model="TH-DeepSIF (reference)", input="band", **score(jh, g.T, band.T, seeds, patches, pks, 50, np.arange(450) * 2.0))); tt["score"] += time.time() - _t
+    if th is not None:                                     # TH-DeepSIF at 500 Hz, 450 samples: "band" = its own input (--highpassed_eeg 80); "low" = 1-20 Hz for comparison
+        for variant, X in (("band", band), ("low", low)):
+            if variant not in INPUTS: continue
+            _t = time.time()
+            with torch.no_grad(): jh = th(torch.from_numpy(X).float().unsqueeze(1).to(dev))[0].cpu().numpy().T.astype(np.float64)    # input (T, batch=1, 75) -> output (1, T, 994) -> (994, 450)
+            tt["infer"] += time.time() - _t; _t = time.time()
+            rows.append(dict(**base, model="TH-DeepSIF (reference)", input=variant, **score(jh, g.T, X.T, seeds, patches, pks, 50, np.arange(450) * 2.0))); tt["score"] += time.time() - _t
     if team:
         c0 = 2 * int(round(np.mean(pks))); start = int(np.clip(c0 - 250, 0, 900 - 500)); jg = sg.resample_poly(g.T, 2, 1, axis=1)[:, start:start + 500]
         pk_up = [2 * p - start for p in pks]
-        for variant, X in (("wide", wide), ("band", band)):
+        for variant, X in (("wide", wide), ("band", band), ("low", low)):
+            if variant not in INPUTS: continue
             x = sg.resample_poly(X.T, 2, 1, axis=1)[:, start:start + 500]; x = x / np.abs(x).max()           # (75, 500) at 1000 Hz, linear normalisation of the team
             for name, m in team.items():
                 _t = time.time()
