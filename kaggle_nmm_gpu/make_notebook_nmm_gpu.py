@@ -58,20 +58,41 @@ assert (REPO / "anatomy" / "connectivity_998.zip").is_file(), "connectivity_998.
 sys.path.insert(0, str(NMM))
 ''')
 
-md("## 2. Benchmark: wall-clock time per batch size, extrapolated to the full dataset")
+md("""## 2. Benchmark: wall-clock time per batch size, extrapolated to the full dataset
+
+Times the simulator only (`run_ms(..., discard=True)` -- the per-step result isn't stored at all, so
+this measures pure compute, not memory traffic). Skips any batch size whose model state (buffer +
+per-step coupling scratch) wouldn't fit in the GPU's free memory, with a safety margin, rather than
+risking an out-of-memory crash.""")
 code('''
 from jansen_rit_gpu import JansenRitNetworkGPU, load_connectivity_998
 
 conn = load_connectivity_998(REPO / "anatomy" / "connectivity_998.zip")
 N_REGIONS_FULL, FULL_DURATION_MS, PROBE_DURATION_MS = 998, 60_000.0, 5_000.0
+NNZ = int((conn.weights != 0).sum())
+
+def estimated_gpu_bytes(batch):
+    # ring buffer (horizon~127 steps x 2 x n x batch) + per-step coupling scratch (a handful of
+    # (nnz, batch) tensors) -- NOT n_steps-dependent any more, since run_ms streams output off the GPU.
+    buffer_bytes = 127 * 2 * N_REGIONS_FULL * batch * 4
+    coupling_scratch_bytes = 6 * NNZ * batch * 4
+    return buffer_bytes + coupling_scratch_bytes
+
+free_bytes, _ = torch.cuda.mem_get_info()
+safety_margin = 0.5   # leave half of free memory as headroom (fragmentation, CUDA context, etc.)
 
 rows = []
 for batch in (8, 64, 256, 994):
+    need = estimated_gpu_bytes(batch)
+    if need > free_bytes * safety_margin:
+        print(f"batch={batch:>4}  skipped: needs ~{need/1e9:.2f} GB, only {free_bytes*safety_margin/1e9:.2f} GB "
+              f"of headroom on this GPU", flush=True)
+        continue
     t0 = time.time()
     net = JansenRitNetworkGPU(conn, elevated_regions=list(range(batch)), device="cuda", seed=0)
     build_s = time.time() - t0
     t0 = time.time()
-    _ = net.run_ms(PROBE_DURATION_MS)
+    net.run_ms(PROBE_DURATION_MS, discard=True)
     torch.cuda.synchronize()
     run_s = time.time() - t0
     n_chunks = N_REGIONS_FULL / batch

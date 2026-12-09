@@ -57,8 +57,7 @@ def run_chunk(region_ids: list[int], folder_name: str, out_root: Path, conn, dev
         (out_root / folder_name / f"a{region_id}").mkdir(parents=True, exist_ok=True)
 
     for chunk_idx in range(n_chunks):
-        raw = net.run_ms(chunk_ms)                        # (n_steps, 998, batch), GPU
-        raw = raw.to("cpu").numpy().astype(np.float32)
+        raw = net.run_ms(chunk_ms).numpy()                # (n_steps, 998, batch); streamed to CPU as it ran
         t = np.arange(raw.shape[0], dtype=np.float64) * net.dt
         for b, region_id in enumerate(region_ids):
             data = fold_regions(raw[:, :, b], reg_reshape)

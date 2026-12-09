@@ -74,7 +74,7 @@ def generate(
         for _chunk_idx in range(max_chunks_per_region):
             if not remaining:
                 break
-            raw = net.run_ms(chunk_ms).to("cpu").numpy().astype(np.float32)   # (n_steps, 998, batch)
+            raw = net.run_ms(chunk_ms).numpy()   # (n_steps, 998, batch); streamed to CPU as it ran
             for b, region_id in enumerate(batch_regions):
                 if region_id not in remaining:
                     continue

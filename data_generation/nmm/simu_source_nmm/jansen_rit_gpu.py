@@ -174,10 +174,24 @@ class JansenRitNetworkGPU:
         return X_next[1] - X_next[2]
 
     @torch.no_grad()
-    def run_ms(self, duration_ms: float) -> torch.Tensor:
-        """Run for `duration_ms`, returning y1-y2 at every integration step: (n_steps, n_regions, batch)."""
+    def run_ms(self, duration_ms: float, out_device: str | None = "cpu", discard: bool = False) -> torch.Tensor | None:
+        """Run for `duration_ms`, returning y1-y2 at every integration step: (n_steps, n_regions, batch).
+
+        The full trace is `n_steps * n_regions * batch * 4` bytes -- at batch=994 and a few seconds this
+        is tens of GB, far past a T4's ~15 GB, so it is NOT accumulated on `self.device` (GPU): each
+        step's result is written straight into a tensor on `out_device` (CPU by default) as it's
+        produced, keeping GPU memory bounded by the model's own state/buffer/transients regardless of
+        n_steps or batch size. Pass `discard=True` for pure timing (returns None, nothing is stored).
+        """
         n_steps = int(round(duration_ms / self.dt))
-        out = torch.empty(n_steps, self.n, self.batch, dtype=torch.float32, device=self.device)
+        if discard:
+            for _ in range(n_steps):
+                self.step_heun()
+            return None
+        out_device = out_device or self.device
+        out = torch.empty(n_steps, self.n, self.batch, dtype=torch.float32, device=out_device)
+        same_device = torch.device(out_device) == self.device
         for i in range(n_steps):
-            out[i] = self.step_heun()
+            step_out = self.step_heun()
+            out[i] = step_out if same_device else step_out.to(out_device, non_blocking=True)
         return out
