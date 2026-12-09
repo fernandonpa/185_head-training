@@ -14,7 +14,7 @@ md("""
 | 1 | check the GPUs, clone the repo, install packages, download the TH-DeepSIF weights (official release v1.0.0, 126.6 MB) |
 | 2 | generate the **2000-sample SEREEGA test set** (seed 1, 75 electrodes, 1-4 patches, 500 samples at 1000 Hz) with the team's generator and keep only the sources (raw files are deleted) |
 | 3 | run the evaluation in **two processes, one per T4** (every second sample each); 5 dB white noise, same noisy EEG for all models |
-| 4 | merge, tables (all samples, by number of patches), timing, zip |
+| 4 | merge, tables for all samples and **for each number of patches (1, 2, 3, 4)**: every metric, mean and median, number of samples (also saved as `results_by_number_of_patches.csv`), timing, zip |
 
 Models: TH-DeepSIF (released weights), ViT-ESI 75 (ours, 6000 training samples, `weights/ours_VIT_model.zip`) and ViT-ESI 75 (previous team original, `weights/previous_team_VIT_model.pt`). Our DeepSIF was already evaluated and is not run again.
 """)
@@ -110,9 +110,16 @@ cols = ["loc_error_mm", "time_error_ms", "nmse", "auc", "psnr_db", "otsu_le_mm",
 mean, med = df.groupby("model")[cols].mean().round(3), df.groupby("model")[cols].median().round(3)
 print("MEAN, all samples"); print(mean.to_string()); print("\\nMEDIAN, all samples"); print(med.to_string())
 mean.to_csv(OUT / "summary_mean.csv"); med.to_csv(OUT / "summary_median.csv")
-for c in ("loc_error_mm", "auc", "otsu_le_mm", "otsu_precision", "otsu_sensitivity"):
-    p = df.pivot_table(index="model", columns="n_patches", values=c, aggfunc="mean").round(3); p.to_csv(OUT / f"by_patches_{c}.csv"); print(f"\\n{c} by number of patches (mean)"); print(p.to_string())
-print("\\nsamples per number of patches:", df[df.model == df.model.iloc[0]].n_patches.value_counts().sort_index().to_dict())
+names = {"loc_error_mm": "LE (mm)", "time_error_ms": "time err (ms)", "nmse": "nMSE", "auc": "AUC", "psnr_db": "PSNR (dB)", "otsu_le_mm": "Otsu LE (mm)", "otsu_precision": "Otsu precision", "otsu_sensitivity": "Otsu sensitivity"}
+first = df.model.iloc[0]; allp = []
+for npat in sorted(df.n_patches.unique()):
+    d = df[df.n_patches == npat]; n = int((d.model == first).sum())
+    print(f"\\n===== {npat} patch{'es' if npat > 1 else ''}: {n} samples =====")
+    print("MEAN"); print(d.groupby("model")[cols].mean().rename(columns=names).round(3).to_string())
+    print("MEDIAN"); print(d.groupby("model")[cols].median().rename(columns=names).round(3).to_string())
+    t = pd.concat({"mean": d.groupby("model")[cols].mean(), "median": d.groupby("model")[cols].median()}, axis=1).round(3)
+    t.columns = [f"{names[c]} {a}" for a, c in t.columns]; t.insert(0, "n_samples", n); t.insert(0, "n_patches", npat); allp.append(t.reset_index())
+pd.concat(allp).to_csv(OUT / "results_by_number_of_patches.csv", index=False); print("\\nsaved:", OUT / "results_by_number_of_patches.csv")
 print("\\ntime (s):", {k: round(v) for k, v in STEP.items()}, "| total", round(time.time() - T0))
 for k in range(n_gpus): print([l for l in open(OUT / f"eval_shard{k}.log").read().splitlines() if l.startswith("shard")][-1])
 shutil.make_archive(str(WORK / "thdeepsif_test_results"), "zip", OUT); print("zip:", WORK / "thdeepsif_test_results.zip")

@@ -12,6 +12,7 @@ Our DeepSIF 75 was evaluated before and is not run again (`eval_sereega_test.py 
 
 * `eval_sereega_test.py` runs in two processes, one per GPU (every second sample each) and writes per-sample metrics: the team's `eval.py` metrics (localisation error, time error, nMSE, AUC, PSNR) and TH-DeepSIF's Otsu metrics (precision, sensitivity, symmetric localisation error).
 * `thdeepsif_network.py` is the authors' network (`bfinl/TH-DeepSIF`, BSD-3-Clause-Clear, licence in `THDEEPSIF_LICENSE.txt`).
+* The results are printed for all samples and separately for 1, 2, 3 and 4 patches (every metric, mean and median, number of samples) and saved in `results_by_number_of_patches.csv`.
 * `make_notebook.py` regenerates the notebook.
 
 Notes for reading the results
