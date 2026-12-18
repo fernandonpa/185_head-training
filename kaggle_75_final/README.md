@@ -1,6 +1,8 @@
 # kaggle_75_final: final ViT-ESI (75 electrodes) data generation, training and evaluation
 
-Notebooks (settings + one call per step; built by `make_notebook_final.py`): `ViTESI_75_final_bb250_bell_kaggle.ipynb` (training SNR N(10, 4.5) dB truncated to 5-15 dB) and `ViTESI_75_final_bb250_uniform_kaggle.ipynb` (training SNR uniform 5-15 dB, the previous broadband noise method; results in `results_75_final_uniform/`). All code is in this folder:
+Notebook with ONE variable (the upper source frequency): `ViTESI_75_bb_variable_kaggle.ipynb` (`BB_HIGH_HZ`, default 350; uniform 5-15 dB noise; everything else from `pipeline.DEFAULTS`; results in `results_75_bb<BB_HIGH_HZ>_uniform/`).
+
+Older notebooks (settings + one call per step; built by `make_notebook_final.py`): `ViTESI_75_final_bb250_bell_kaggle.ipynb` (training SNR N(10, 4.5) dB truncated to 5-15 dB) and `ViTESI_75_final_bb250_uniform_kaggle.ipynb` (training SNR uniform 5-15 dB, the previous broadband noise method; results in `results_75_final_uniform/`). All code is in this folder:
 
 | file | what it does |
 |---|---|

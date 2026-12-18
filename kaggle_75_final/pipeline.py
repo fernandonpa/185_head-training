@@ -1,11 +1,11 @@
-"""Steps of the FINAL ViT-ESI 75 pipeline, imported by the notebook ViTESI_75_final_bb250_bell_kaggle.ipynb (nothing else is needed in the notebook).
+"""Steps of the FINAL ViT-ESI 75 pipeline, imported by the notebooks (nothing else is needed in them).
 
 Data generation: the previous team's SEREEGA generator made broadband (kaggle_185_broadband/make_broadband_generator.py: ERP x (1 + band-limited carrier)), upper limit 250 Hz; the team's 75 electrodes (leadfield_75_20k).
 Training: the team's main_train.py (ViT 256-6-8-512) through train_bb.py; the training SNR of every sample (new draw at every load) comes from snr_range_patch.py: normal(10, 4.5) dB truncated to 5-15 dB by redrawing.
 Evaluation (esi_eval_final.py, eval_thdata_final.py, esi_final_metrics.py): whole time window (W6a: max |J| over time per region), truth = union of the true patches; Otsu symmetric LE (TH-DeepSIF), Otsu precision / recall,
 AUC, AUPRC, Wasserstein-1 and skill, peak distance, energy fraction; ViT-ESI and sLORETA on the simulated test set (5/10/15 dB) and on the TH-DeepSIF simulated trials.
 
-Usage (notebook):  import pipeline as P;  P.setup(REPO_DIR, **SETTINGS);  P.check_environment();  P.config_check();  P.generate_data();  P.verify_data();  P.train();  P.evaluate_test();  P.validate_thdata();  P.figures_and_summary();  P.package()
+Usage (notebook):  import pipeline as P;  P.setup(BB_HIGH_HZ=350);  P.check_environment();  P.config_check();  P.generate_data();  P.verify_data();  P.train();  P.evaluate_test();  P.validate_thdata();  P.figures_and_summary();  P.package()
 """
 import glob, json, os, platform, shutil, subprocess, sys, time, zipfile
 from pathlib import Path
@@ -60,12 +60,27 @@ def _parallel(cmds, log_prefix):
     return rc
 
 
-def setup(repo_dir, **s):
+DEFAULTS = dict(
+    QUICK_TEST=False,                              # True: tiny dry run of the whole pipeline (~5 min)
+    N_TRAIN=8000, N_TEST=2000, SEED_TRAIN=0, SEED_TEST=1,
+    N_EPOCHS=100, BATCH_PER_GPU=32, NUM_WORKERS=4, PRECISION="16-mixed", PER_VALID=0.2,
+    BB_RATIO=1.0, BB_LOW_HZ=1.0, BB_HIGH_HZ=250.0, BB_ORDER=4,        # broadband sources: band 1 Hz ... BB_HIGH_HZ (must be below 0.9 x Nyquist = 450 Hz)
+    SNR_LO=5.0, SNR_HI=15.0, SNR_DIST="uniform",                      # training SNR: 'uniform' = U(5, 15) dB per sample per load (the original broadband method); 'normal,10,4.5' = truncated bell
+    EEG_SNR_ARG=10,                                                   # required by main_train.py, ignored (replaced by the random draw)
+    EVAL_SNRS=[5, 10, 15], THDATA_N_PER_COND=1000, BAND_HZ=(80, 200), N_EVAL_SHARDS=4,
+)
+
+
+def setup(repo_dir=None, **s):
     """s: the settings of the notebook (QUICK_TEST, N_TRAIN, N_TEST, SEED_TRAIN, SEED_TEST, N_EPOCHS, BATCH_PER_GPU, NUM_WORKERS, PRECISION, PER_VALID, BB_RATIO, BB_LOW_HZ, BB_HIGH_HZ, BB_ORDER,
     SNR_LO, SNR_HI, SNR_DIST, EEG_SNR_ARG, EVAL_SNRS, THDATA_N_PER_COND, BAND_HZ, N_EVAL_SHARDS)."""
-    C.update(s); C["REPO_DIR"] = Path(repo_dir); C.setdefault("RUN_NAME", "75_final")          # RUN_NAME: names of the results folder, the zip and the temporary data folder
+    """Every setting has a default (DEFAULTS); give only what differs, e.g. P.setup(BB_HIGH_HZ=350).  repo_dir: the cloned repository (default: the one this file is in)."""
+    C.update(DEFAULTS); C.update(s); C["REPO_DIR"] = Path(repo_dir) if repo_dir else HERE.parent
+    C["BB_HIGH_HZ"] = float(C["BB_HIGH_HZ"])
+    assert 0 < C["BB_LOW_HZ"] < C["BB_HIGH_HZ"] < 450, f"BB_HIGH_HZ={C['BB_HIGH_HZ']} must be below 0.9 x Nyquist = 450 Hz (sampling rate 1000 Hz)"
+    C.setdefault("RUN_NAME", f"75_bb{C['BB_HIGH_HZ']:g}_" + ("uniform" if C["SNR_DIST"] == "uniform" else "bell"))          # names of the results folder, the zip and the temporary data folder
     spec = C["SNR_DIST"]; desc = f"U({C['SNR_LO']:g},{C['SNR_HI']:g})" if spec == "uniform" else "N(" + ",".join(f"{float(v):g}" for v in spec.split(",")[1:]) + ")"
-    C["MODEL"] = f"ViT-ESI 75 final (1-{C['BB_HIGH_HZ']:g} Hz, SNR {desc})"
+    C["MODEL"] = f"ViT-ESI 75 (1-{C['BB_HIGH_HZ']:g} Hz, SNR {desc})"
     if C["QUICK_TEST"]:
         C.update(N_TRAIN=60, N_TEST=20, N_EPOCHS=2, BATCH_PER_GPU=4, THDATA_N_PER_COND=20)
     os.environ["ESI_PIPELINE"] = "75"              # electrode configuration of the shared helper scripts (kaggle_185/config_185.py): the previous team's ORIGINAL 75 electrodes

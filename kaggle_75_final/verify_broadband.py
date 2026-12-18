@@ -3,7 +3,7 @@
   python verify_broadband.py --repo <repo_dir> --root <data_root> --split train_8000 [--reference_root <root of a --bb_ratio 0 run> --reference_split ref_erp_only] --out <dir> --snr_lo 5 --snr_hi 15
 
 1. data   : file counts, shape, finite values, EEG == leadfield[:, active regions] @ source waveforms to 1e-9 (relative), average-reference residual,
-            active regions, source power spectrum: share of power below 1 Hz, in 1-300 Hz, above 300 Hz, above 34 Hz, in 80-200 Hz, frequency below which 99 % of the power lies,
+            active regions, source power spectrum: share of power below 1 Hz, in 1-<band high> Hz (the upper limit of the generated band), above it, above 1.17 x it, above 34 Hz, in 80-200 Hz, frequency below which 99 % of the power lies,
             the same numbers for the reference ERP-only data (the team's waveform) so that the change is visible.
 2. SNR    : the patched training noise (ESI_SNR_DIST = 'uniform' or 'normal,mu,sd' truncated to [lo, hi]): 400 draws on 20 real samples; measured SNR = 10 log10(|s|^2 / |x - s|^2) must lie in [lo, hi], have the mean and std of that distribution,
             and differ at every call; and the team's unpatched function must still give the fixed SNR it is asked for.
@@ -31,6 +31,7 @@ def split_dir(root, name):
 
 def analyse(root, name, n_check):
     d = split_dir(root, name)
+    H = float(json.load(open(d / "broadband_params.json"))["bb_high_hz"]) if (d / "broadband_params.json").exists() else 300.0          # upper limit of the band that was generated
     n_files = len(list((d / "eeg" / "infdb").glob("*_eeg.mat")))
     ids = np.unique(np.linspace(1, n_files, min(n_check, n_files)).astype(int))
     res = dict(n_files=n_files, n_checked=len(ids)); psd, errs, avgref, nact, cum = [], [], [], [], []
@@ -46,7 +47,7 @@ def analyse(root, name, n_check):
     f = np.fft.rfftfreq(500, 1 / a.fs); psd = np.array(psd); share = lambda lo, hi: float(psd[:, (f >= lo) & (f < hi)].sum(1).mean())
     c = np.cumsum(psd, 1); f99 = f[(c < 0.99).sum(1).clip(max=len(f) - 1)]
     res.update(eeg_equals_leadfield_times_sources_max_rel_error=float(max(errs)), avg_reference_residual_rel=float(max(avgref)), active_regions=[int(min(nact)), int(max(nact))],
-               power_share=dict(below_1Hz=share(0, 1), hz_1_to_300=share(1, 300), above_300Hz=share(300, 1e9), above_350Hz=share(350, 1e9), above_34Hz=share(34, 1e9), hz_80_to_200=share(80, 200)),
+               band_high_hz=H, power_share=dict(below_1Hz=share(0, 1), in_band_1_to_high=share(1, H), above_band_high=share(H, 1e9), above_1p17x_band_high=share(1.17 * H, 1e9), above_34Hz=share(34, 1e9), hz_80_to_200=share(80, 200)),
                freq_below_which_99pct_of_power_Hz=dict(median=float(np.median(f99)), p10=float(np.percentile(f99, 10)), p90=float(np.percentile(f99, 90))))
     return res, f, psd.mean(0), (eeg, J)
 
@@ -54,12 +55,12 @@ def analyse(root, name, n_check):
 R = {}
 res, f, mpsd, ex = analyse(a.root, a.split, a.n_check); R["data"] = res
 assert res["eeg_equals_leadfield_times_sources_max_rel_error"] < 1e-9, "EEG is not leadfield @ sources"
-assert res["power_share"]["above_350Hz"] < 0.02, "too much power above the band"
+assert res["power_share"]["above_1p17x_band_high"] < 0.02, "too much power above the band"
 ref = None
 if a.reference_root:
     ref, f_, mpsd_ref, ex_ref = analyse(a.reference_root, a.reference_split, a.n_check); R["reference_erp_only"] = ref
     assert ref["power_share"]["above_34Hz"] < res["power_share"]["above_34Hz"], "broadband data do not have more power above 34 Hz than the ERP-only data"
-assert res["power_share"]["hz_1_to_300"] > 0.9, res["power_share"]
+assert res["power_share"]["in_band_1_to_high"] > 0.9, res["power_share"]
 print(json.dumps(R, indent=1))
 
 fig, ax = plt.subplots(1, 3, figsize=(15, 3.8))
@@ -67,7 +68,7 @@ t = np.arange(500)
 ax[0].plot(t, ex[1].T, lw=0.6); ax[0].set_title("source waveforms of one broadband sample"); ax[0].set_xlabel("ms")
 ax[1].semilogy(f, mpsd, label="broadband (new)")
 if ref: ax[1].semilogy(f, mpsd_ref, label="ERP only (team's waveform)")
-ax[1].axvline(34, c="gray", ls=":"); ax[1].axvspan(1, 300, color="0.9", zorder=0); ax[1].set_title("mean source power spectrum (normalised)"); ax[1].set_xlabel("Hz"); ax[1].legend()
+ax[1].axvline(34, c="gray", ls=":"); ax[1].axvspan(1, res["band_high_hz"], color="0.9", zorder=0); ax[1].set_title("mean source power spectrum (normalised)"); ax[1].set_xlabel("Hz"); ax[1].legend()
 ax[2].plot(f, np.cumsum(mpsd), label="broadband (new)")
 if ref: ax[2].plot(f, np.cumsum(mpsd_ref), label="ERP only")
 ax[2].axvline(34, c="gray", ls=":"); ax[2].set_title("cumulative power share"); ax[2].set_xlabel("Hz"); ax[2].legend(); ax[2].set_xlim(0, 500)
