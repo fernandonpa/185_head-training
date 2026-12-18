@@ -18,14 +18,18 @@ ap = argparse.ArgumentParser(parents=[_pre], allow_abbrev=False)
 ap.add_argument("--store", required=True); ap.add_argument("--model", action="append", required=True, help="NAME=PATH of ViT-ESI 75 weights (repeat)"); ap.add_argument("--esi", default=HERE); ap.add_argument("--out", default=HERE)
 ap.add_argument("--n", type=int, default=2000); ap.add_argument("--snr", type=float, default=10.0); ap.add_argument("--batch", type=int, default=32)
 ap.add_argument("--noise_seed", type=int, default=1000); ap.add_argument("--shard", type=int, default=0); ap.add_argument("--nshards", type=int, default=1); ap.add_argument("--device", default="cpu"); ap.add_argument("--threads", type=int, default=2)
-ap.add_argument("--tag", default="final")
+ap.add_argument("--tag", default="final"); ap.add_argument("--arch", default="vit", choices=["vit", "deepsif"], help="architecture of the --model weights")
 a = ap.parse_args(); torch.set_num_threads(a.threads); dev = torch.device(a.device)
 sys.path.insert(0, a.esi); sys.path.insert(0, HERE); import esi_metrics as EM
 from esi_final_metrics import final_metrics
 
 
 def load_vit(path):
-    m_ = EEGViTpl(num_sensor=75, num_source=994, n_times=500, embed_dim=256, depth=6, num_heads=8, mlp_dim=512, dropout=0.1, optimizer=None, lr=1e-3, criterion=None)
+    if a.arch == "deepsif":
+        from models.deepsif import DeepSIFpl
+        m_ = DeepSIFpl(num_sensor=75, num_source=994, temporal_input_size=500, optimizer=None, lr=1e-3, criterion=None)          # the model of the team's DeepSIF training (input (B, 75, 500) -> (B, 994, 500))
+    else:
+        m_ = EEGViTpl(num_sensor=75, num_source=994, n_times=500, embed_dim=256, depth=6, num_heads=8, mlp_dim=512, dropout=0.1, optimizer=None, lr=1e-3, criterion=None)
     sd = torch.load(path, map_location="cpu", weights_only=True); sd = sd["state_dict"] if isinstance(sd, dict) and "state_dict" in sd else sd
     r = m_.load_state_dict(sd, strict=False); assert not r.missing_keys and not r.unexpected_keys, r; return m_.eval().to(dev)
 
