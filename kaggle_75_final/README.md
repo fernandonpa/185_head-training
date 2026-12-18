@@ -1,6 +1,6 @@
 # kaggle_75_final: final ViT-ESI (75 electrodes) data generation, training and evaluation
 
-Notebook: `ViTESI_75_final_bb250_bell_kaggle.ipynb` (settings + one call per step; built by `make_notebook_final.py`). All code is in this folder:
+Notebooks (settings + one call per step; built by `make_notebook_final.py`): `ViTESI_75_final_bb250_bell_kaggle.ipynb` (training SNR N(10, 4.5) dB truncated to 5-15 dB) and `ViTESI_75_final_bb250_uniform_kaggle.ipynb` (training SNR uniform 5-15 dB, the previous broadband noise method; results in `results_75_final_uniform/`). All code is in this folder:
 
 | file | what it does |
 |---|---|

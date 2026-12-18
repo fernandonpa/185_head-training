@@ -36,6 +36,7 @@ SETTINGS = dict(
     EVAL_SNRS=[5, 10, 15],                                             # test SNRs (dB)
     THDATA_N_PER_COND=1000, BAND_HZ=(80, 200),                         # TH-DeepSIF validation: trials per condition, band-pass of the second input version (Hz)
     N_EVAL_SHARDS=4,                                                   # evaluation processes (2 per GPU)
+    RUN_NAME="75_final",                                               # names of the results folder / zip
 )
 '''
 CLONE = '''
@@ -51,11 +52,32 @@ sys.path.insert(0, str(REPO_DIR / "kaggle_75_final"))
 import pipeline as P
 P.setup(REPO_DIR, **SETTINGS)
 '''
-cells = [md(INTRO), code(SETTINGS), md("## 1. Get the code, check the GPUs and the environment"), code(CLONE), code("P.check_environment()\nP.config_check()"),
-         md("## 2. Generate the broadband data (1-250 Hz) and check it (stops if a check fails)"), code("P.generate_data()"), code("P.verify_data()"),
-         md("## 3. Train ViT-ESI on both GPUs (training SNR N(10, 4.5) dB truncated to 5-15 dB)"), code("P.train()"),
-         md("## 4. Test at 5, 10 and 15 dB: whole time window, all metrics (ViT-ESI and sLORETA)"), code("P.evaluate_test()"),
-         md("## 5. Validation on the TH-DeepSIF simulated trials: the same whole-window evaluation"), code("P.validate_thdata()"),
-         md("## 6. Figures, summary and zip (download the zip)"), code("P.figures_and_summary()\nP.package()")]
-nb = dict(cells=cells, metadata=dict(kernelspec=dict(display_name="Python 3", language="python", name="python3"), language_info=dict(name="python")), nbformat=4, nbformat_minor=5)
-out = HERE / "ViTESI_75_final_bb250_bell_kaggle.ipynb"; json.dump(nb, open(out, "w", encoding="utf8"), indent=1); print("written", out.name, len(cells), "cells")
+def build(intro, settings, fname):
+  cells = [md(intro), code(settings), md("## 1. Get the code, check the GPUs and the environment"), code(CLONE), code("P.check_environment()\nP.config_check()"),
+           md("## 2. Generate the broadband data (1-250 Hz) and check it (stops if a check fails)"), code("P.generate_data()"), code("P.verify_data()"),
+           md("## 3. Train ViT-ESI on both GPUs (training SNR N(10, 4.5) dB truncated to 5-15 dB)"), code("P.train()"),
+           md("## 4. Test at 5, 10 and 15 dB: whole time window, all metrics (ViT-ESI and sLORETA)"), code("P.evaluate_test()"),
+           md("## 5. Validation on the TH-DeepSIF simulated trials: the same whole-window evaluation"), code("P.validate_thdata()"),
+           md("## 6. Figures, summary and zip (download the zip)"), code("P.figures_and_summary()\nP.package()")]
+  nb = dict(cells=cells, metadata=dict(kernelspec=dict(display_name="Python 3", language="python", name="python3"), language_info=dict(name="python")), nbformat=4, nbformat_minor=5)
+  out = HERE / fname; json.dump(nb, open(out, "w", encoding="utf8"), indent=1); print("written", out.name, len(cells), "cells")
+
+
+build(INTRO, SETTINGS, "ViTESI_75_final_bb250_bell_kaggle.ipynb")                                   # training SNR N(10, 4.5) truncated to 5-15 dB
+INTRO_U = (INTRO.replace("training SNR **N(10, 4.5) dB truncated to 5-15 dB**", "training SNR **uniform 5-15 dB (the previous broadband noise method)**")
+           .replace("Changes: source band upper limit **250 Hz** (was 300 Hz), training SNR **N(10, 4.5) truncated to 5-15 dB by redrawing** (was U(5, 15)).",
+                    "Only change: source band upper limit **250 Hz** (was 300 Hz). The training SNR is the previous broadband method: for every sample, every time it is loaded, one SNR drawn **uniformly from 5-15 dB**."))
+assert INTRO_U != INTRO and "uniform 5-15" in INTRO_U and "Only change" in INTRO_U
+SETTINGS_U = SETTINGS.replace('SNR_DIST="normal,10,4.5",                 # training SNR: normal(10, 4.5) dB truncated to [5, 15]; \'uniform\' = the previous U(5, 15)', 'SNR_DIST="uniform",                        # training SNR: uniform in [5, 15] dB (the previous broadband method); \'normal,10,4.5\' = bell-shaped')
+SETTINGS_U = SETTINGS_U.replace('RUN_NAME="75_final",', 'RUN_NAME="75_final_uniform",')
+assert 'SNR_DIST="uniform"' in SETTINGS_U and "75_final_uniform" in SETTINGS_U
+build(INTRO_U, SETTINGS_U, "ViTESI_75_final_bb250_uniform_kaggle.ipynb")                            # training SNR uniform 5-15 dB
+
+# uniform variant: fix the remaining mentions in the markdown cells (results folder, step heading)
+_f = HERE / "ViTESI_75_final_bb250_uniform_kaggle.ipynb"; _nb = json.load(open(_f, encoding="utf8"))
+for _c in _nb["cells"]:
+    if _c["cell_type"] == "markdown":
+        _t = "".join(_c["source"]).replace("results_75_final", "results_75_final_uniform").replace("(training SNR N(10, 4.5) dB truncated to 5-15 dB)", "(training SNR uniform 5-15 dB)")
+        _c["source"] = _t.splitlines(True)
+json.dump(_nb, open(_f, "w", encoding="utf8"), indent=1)
+assert "N(10, 4.5)" not in "".join("".join(c["source"]) for c in _nb["cells"] if c["cell_type"] == "markdown"), "bell text left in the uniform notebook"

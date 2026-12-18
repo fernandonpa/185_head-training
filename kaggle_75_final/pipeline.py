@@ -18,7 +18,6 @@ C = {}                                           # configuration, paths and timi
 MET = ["otsu_le_sym", "auc", "auprc", "w1", "w1_skill", "peak_euc", "energy_frac", "otsu_precision", "otsu_recall"]
 NAMES = {"otsu_le_sym": "Otsu symmetric LE (mm)", "auc": "AUC", "auprc": "AUPRC", "w1": "Wasserstein-1 (mm)", "w1_skill": "Wasserstein skill", "peak_euc": "peak distance (mm)",
          "energy_frac": "energy fraction", "otsu_precision": "Otsu precision", "otsu_recall": "Otsu recall"}
-MODEL = "ViT-ESI 75 final (1-250 Hz, SNR N(10,4.5))"
 
 
 def run(cmd, log_name, env=None, cwd=None):
@@ -64,13 +63,15 @@ def _parallel(cmds, log_prefix):
 def setup(repo_dir, **s):
     """s: the settings of the notebook (QUICK_TEST, N_TRAIN, N_TEST, SEED_TRAIN, SEED_TEST, N_EPOCHS, BATCH_PER_GPU, NUM_WORKERS, PRECISION, PER_VALID, BB_RATIO, BB_LOW_HZ, BB_HIGH_HZ, BB_ORDER,
     SNR_LO, SNR_HI, SNR_DIST, EEG_SNR_ARG, EVAL_SNRS, THDATA_N_PER_COND, BAND_HZ, N_EVAL_SHARDS)."""
-    C.update(s); C["REPO_DIR"] = Path(repo_dir)
+    C.update(s); C["REPO_DIR"] = Path(repo_dir); C.setdefault("RUN_NAME", "75_final")          # RUN_NAME: names of the results folder, the zip and the temporary data folder
+    spec = C["SNR_DIST"]; desc = f"U({C['SNR_LO']:g},{C['SNR_HI']:g})" if spec == "uniform" else "N(" + ",".join(f"{float(v):g}" for v in spec.split(",")[1:]) + ")"
+    C["MODEL"] = f"ViT-ESI 75 final (1-{C['BB_HIGH_HZ']:g} Hz, SNR {desc})"
     if C["QUICK_TEST"]:
         C.update(N_TRAIN=60, N_TEST=20, N_EPOCHS=2, BATCH_PER_GPU=4, THDATA_N_PER_COND=20)
     os.environ["ESI_PIPELINE"] = "75"              # electrode configuration of the shared helper scripts (kaggle_185/config_185.py): the previous team's ORIGINAL 75 electrodes
     os.environ["ESI_SNR_DIST"] = C["SNR_DIST"]
     WORK = Path("/kaggle/working"); TEMP = Path("/tmp")          # generated data go to /tmp: not part of the notebook output
-    C.update(WORK=WORK, TEMP=TEMP, DATA_ROOT=TEMP / "data_75_final", REF_ROOT=TEMP / "data_75_reference_erp_only", RESULTS=WORK / "results_75_final")
+    C.update(WORK=WORK, TEMP=TEMP, DATA_ROOT=TEMP / f"data_{C['RUN_NAME']}", REF_ROOT=TEMP / f"data_{C['RUN_NAME']}_reference_erp_only", RESULTS=WORK / f"results_{C['RUN_NAME']}")
     R = C["RESULTS"]; C.update(LOGS=R / "logs", TRAIN_REC=R / "training", FIGS=R / "figures", BB_DIR=R / "broadband_checks")
     for d in (R, C["LOGS"], C["TRAIN_REC"], C["FIGS"], C["BB_DIR"]): d.mkdir(parents=True, exist_ok=True)
     C.update(TRAIN_NAME=f"train_{C['N_TRAIN']}", TEST_NAME=f"test_{C['N_TEST']}", T_START=time.time(), STEP_TIMES={},
@@ -171,7 +172,7 @@ def evaluate_test():
     ps = C["RESULTS"] / "per_sample"; ps.mkdir(exist_ok=True); n_sh = C["N_EVAL_SHARDS"]
     for snr in C["EVAL_SNRS"]:
         _parallel([[sys.executable, S / "esi_eval_final.py", "--repo", R, "--store", store, "--esi", S, "--out", ps, "--n", C["N_TEST"], "--snr", snr, "--shard", k, "--nshards", n_sh,
-                    "--device", f"cuda:{k % C['n_gpus']}", "--batch", 32, "--threads", 1, "--tag", "test", "--model", f"{MODEL}={weights}"] for k in range(n_sh)], f"eval_test_{snr}dB")
+                    "--device", f"cuda:{k % C['n_gpus']}", "--batch", 32, "--threads", 1, "--tag", "test", "--model", f"{C['MODEL']}={weights}"] for k in range(n_sh)], f"eval_test_{snr}dB")
         print(snr, "dB done", f"({time.time() - t0:.0f} s so far)")
     C["STEP_TIMES"]["test_s"] = time.time() - t0
     pd.set_option("display.width", 260); pd.set_option("display.max_columns", 60); pd.set_option("display.max_rows", 500)
@@ -201,7 +202,7 @@ def validate_thdata():
         print("WARNING: the dataset praneethanjana/th-deepsif-validation-data is not attached (Add Input): the TH-DeepSIF validation is skipped."); return
     n_g = C["n_gpus"]; lo, hi = C["BAND_HZ"]
     _parallel([[sys.executable, "-I", C["SCRIPTS"] / "eval_thdata_final.py", "--repo", C["REPO_DIR"], "--data_root", root, "--esi", C["SCRIPTS"], "--out", thv, "--n", C["THDATA_N_PER_COND"], "--shard", g, "--nshards", n_g,
-                "--device", f"cuda:{g}", "--threads", 2, "--inputs", "wide,band", "--band", f"{lo},{hi}", "--model", f"{MODEL}={C['WEIGHTS']}"] for g in range(n_g)], "thdata_eval")
+                "--device", f"cuda:{g}", "--threads", 2, "--inputs", "wide,band", "--band", f"{lo},{hi}", "--model", f"{C['MODEL']}={C['WEIGHTS']}"] for g in range(n_g)], "thdata_eval")
     C["STEP_TIMES"]["thdata_validation_s"] = time.time() - t0; print(f"TH-DeepSIF validation: {C['STEP_TIMES']['thdata_validation_s']:.0f} s")
     T = pd.concat([pd.read_csv(f) for f in sorted(thv.glob("thdata_final_shard*.csv"))], ignore_index=True); T.to_csv(thv / "per_trial_all.csv", index=False); T["peak_in_truth"] = T.peak_in_truth.astype(float)
     print("trials per condition:", T.groupby("condition").trial.nunique().to_dict(), "| rows:", len(T))
@@ -227,7 +228,7 @@ def figures_and_summary():
         ax[0].legend(fontsize=7); fig.suptitle("simulated test set, whole window (W6a): median with 95% CI"); fig.tight_layout(); fig.savefig(C["FIGS"] / name, dpi=120); plt.show()
     C["manifest"]["timings_s"] = {k: round(v, 1) for k, v in C["STEP_TIMES"].items()} | {"total_so_far_s": round(time.time() - C["T_START"], 1)}; C["manifest"]["weights_tested"] = C["WEIGHTS"].name
     (C["RESULTS"] / "run_manifest.json").write_text(json.dumps(C["manifest"], indent=2))
-    lines = [f"# ViT-ESI 75 final (broadband 1-{C['BB_HIGH_HZ']:g} Hz, training SNR {C['SNR_DIST']} dB)\n", f"git commit {C['COMMIT']}; {C['N_TRAIN']} training samples (seed {C['SEED_TRAIN']}, {int(C['PER_VALID'] * 100)} % validation), "
+    lines = [f"# {C['MODEL']}: broadband 1-{C['BB_HIGH_HZ']:g} Hz, training SNR {C['SNR_DIST']} dB\n", f"git commit {C['COMMIT']}; {C['N_TRAIN']} training samples (seed {C['SEED_TRAIN']}, {int(C['PER_VALID'] * 100)} % validation), "
              f"{C['N_TEST']} test samples (seed {C['SEED_TEST']}); {C['N_EPOCHS']} epochs\n", "Evaluation: whole time window (W6a, max |J| over the 500 samples), truth = union of the true patches; median over samples\n"]
     for snr in C["EVAL_SNRS"]:
         t = S1[(S1.snr_db == snr) & S1.metric.isin(MET)].copy(); t["metric"] = t.metric.map(NAMES)
@@ -237,7 +238,7 @@ def figures_and_summary():
 
 def package():
     """Zip the results folder (without the training output of the team's code)."""
-    zp = C["WORK"] / "results_75_final.zip"
+    zp = C["WORK"] / f"results_{C['RUN_NAME']}.zip"
     if zp.exists(): zp.unlink()
     with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
         for f in C["RESULTS"].rglob("*"):
