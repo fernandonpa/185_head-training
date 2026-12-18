@@ -47,7 +47,7 @@ if __name__ == "__main__":
     VITS = {}
     for mp in a.model:
         n_, p_ = mp.split("=", 1); VITS[n_] = load_vit(p_)
-    G = loadmat(R + "/anatomy/leadfield_75_20k.mat")["fwd"].astype(np.float64); Gt = torch.from_numpy(G).float()
+    G = loadmat(R + "/anatomy/" + os.environ.get("ESI_LF_FILE", "leadfield_75_20k.mat"))["fwd"].astype(np.float64); Gt = torch.from_numpy(G).float()
     dis = loadmat(R + "/anatomy/dis_matrix_fs_20k.mat")["raw_dis_matrix"]
     store = SourceStore(a.store); assert store.has_meta and len(store) >= a.n
     if a.sloreta == "th":       # sLORETA of TH-DeepSIF (MNE: vertex level, free leadfield + cortex normals, depth 0.9, average reference, lambda2 = 1/9, identity noise covariance, first vertex of each region), as one 994 x 75 operator

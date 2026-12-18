@@ -12,13 +12,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 
 # Pipeline profile: "185" (default) = the 185 released ccepcoreg electrodes; "75sub" = the 75 of them selected to match the original 75-electrode montage
-# (headmodel_75sub/); "60sub" = the 60 of them selected to reproduce the standard 64-electrode EGI net (headmodel_60sub/); "256" = the 256 channels of the coreg-spikes net (headmodel_256/); "75" = the previous team's original 75-electrode leadfield / montage (anatomy/leadfield_75_20k.mat, key `fwd`, not average-referenced).  Everything else (data generation, training, test) is identical; only the electrode set / leadfield differ.
+# (headmodel_75sub/); "60sub" = the 60 of them selected to reproduce the standard 64-electrode EGI net (headmodel_60sub/); "256" = the 256 channels of the coreg-spikes net (headmodel_256/); "75map" = the 75 sensors of the 257-sensor HydroCel net selected by the arc-length mapping of the 75 original electrodes (headmodel_75map/); "75" = the previous team's original 75-electrode leadfield / montage (anatomy/leadfield_75_20k.mat, key `fwd`, not average-referenced).  Everything else (data generation, training, test) is identical; only the electrode set / leadfield differ.
 PIPELINE = os.environ.get("ESI_PIPELINE", "185")
 _PROFILES = {
     "185": dict(leadfield="leadfield_185_20k.mat", electrodes="electrode_185.mat", eloc_key="eloc185", n=185, noise="noise_model_185.mat"),
     "60sub": dict(leadfield="leadfield_60sub_20k.mat", electrodes="electrode_60sub.mat", eloc_key="eloc60sub", n=60, noise="noise_model_60sub.mat"),   # the 60 of the 185 selected to reproduce the standard 64-electrode net (headmodel_60sub/)
     "75sub": dict(leadfield="leadfield_75sub_20k.mat", electrodes="electrode_75sub.mat", eloc_key="eloc75sub", n=75, noise="noise_model_75sub.mat"),
     "75": dict(leadfield="leadfield_75_20k.mat", electrodes="electrode_75.mat", eloc_key="eloc75", n=75, noise="realistic_noise.mat"),   # the previous team's ORIGINAL 75-electrode configuration (10-10 montage), file unchanged
+    "75map": dict(leadfield="leadfield_75map_20k.mat", electrodes="electrode_75map.mat", eloc_key="eloc75map", n=75, noise="realistic_noise.mat"),   # 75 sensors of the 257-sensor HydroCel net chosen by the 75 -> 257 mapping (headmodel_75map/); the noise file is not used by the broadband pipeline (white noise)
     "256": dict(leadfield="leadfield_256_20k.mat", electrodes="electrode_256.mat", eloc_key="eloc256", n=256, noise="noise_model_256.mat"),   # coreg-spikes net, all 256 channels (headmodel_256/)
 }
 if PIPELINE not in _PROFILES:

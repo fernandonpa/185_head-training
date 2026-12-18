@@ -1,0 +1,76 @@
+order,electrode_10_10,sensor,arc_mm,straight_mm,status
+1,Fp1,E37,11.6,11.1,mapped
+2,F7,E54,12.9,12.3,mapped
+3,T7,E69,5.4,4.5,mapped
+4,T9,E67,22.6,22.0,no equivalent (all 3 nearest beyond 0.20 radius = 20.8 mm)
+5,P7,E96,5.2,4.4,mapped
+6,O1,E116,11.6,10.9,mapped
+7,F3,E36,8.7,8.5,mapped
+8,C3,E59,10.2,9.2,mapped
+9,P3,E87,7.1,6.7,mapped
+10,Fpz,E26,13.9,13.8,mapped
+11,Fz,E15,12.9,12.4,mapped
+12,Cz,E257,,11.7,vertex sensor
+13,Pz,E90,21.7,21.3,no equivalent (all 3 nearest beyond 0.20 radius = 20.8 mm)
+14,Fp2,E18,11.6,11.2,mapped
+15,F8,E1,12.1,11.4,mapped
+16,T8,E202,5.2,4.8,mapped
+17,T10,E219,22.7,22.2,no equivalent (all 3 nearest beyond 0.20 radius = 20.8 mm)
+18,P8,E170,4.2,4.0,mapped
+19,O2,E150,11.8,11.1,mapped
+20,F4,E4,9.8,9.4,mapped
+21,C4,E183,9.9,9.1,mapped
+22,P4,E153,8.1,7.2,mapped
+23,Nz,E31,17.4,16.8,mapped
+24,Iz,E137,4.1,4.1,mapped
+25,F9,E252,6.1,5.7,mapped
+26,F10,E226,4.9,4.9,mapped
+27,TP11,E92,25.3,16.1,no equivalent (all 3 nearest beyond 0.20 radius = 20.8 mm)
+28,TP12,E201,21.1,17.9,no equivalent (all 3 nearest beyond 0.20 radius = 20.8 mm)
+29,P9,E105,6.4,6.0,mapped
+30,P10,E177,3.1,3.1,mapped
+31,Oz,E126,4.7,4.3,mapped
+32,FT9,E253,6.6,6.2,mapped
+33,TP9,E94,16.8,16.0,mapped
+34,FT7,E62,8.3,7.9,mapped
+35,TP7,E84,11.0,10.2,mapped
+36,AF7,E46,10.7,9.7,mapped
+37,F5,E39,12.3,11.6,mapped
+38,FC5,E49,11.0,10.3,mapped
+39,C5,E64,4.0,3.9,mapped
+40,CP5,E76,10.2,9.5,mapped
+41,P5,E86,5.1,4.6,mapped
+42,PO7,E107,6.7,6.4,mapped
+43,AF3,E34,8.9,7.9,mapped
+44,FC3,E42,10.7,10.4,mapped
+45,CP3,E66,14.2,13.4,mapped
+46,PO3,E109,5.1,4.8,mapped
+47,F1,E29,9.1,8.7,mapped
+48,FC1,E24,1.9,1.6,mapped
+49,C1,E44,2.8,2.4,mapped
+50,CP1,E80,14.3,13.4,mapped
+51,P1,E100,11.7,11.1,mapped
+52,AFz,E21,14.7,14.7,mapped
+53,FCz,E8,10.1,10.1,mapped
+54,CPz,E81,5.6,5.2,mapped
+55,POz,E119,2.8,2.6,mapped
+56,F2,E5,7.5,7.2,mapped
+57,FC2,E207,0.0,0.0,mapped
+58,C2,E185,3.3,2.8,mapped
+59,CP2,E131,16.4,15.3,mapped
+60,P2,E130,13.7,13.0,mapped
+61,AF4,E12,6.2,5.5,mapped
+62,FC4,E206,12.1,11.1,mapped
+63,CP4,E164,14.7,13.4,mapped
+64,PO4,E140,2.7,2.3,mapped
+65,AF8,E10,10.2,9.5,mapped
+66,F6,E222,11.9,11.1,mapped
+67,FC6,E213,10.7,10.0,mapped
+68,C6,E194,3.4,3.4,mapped
+69,CP6,E173,10.7,9.9,mapped
+70,P6,E162,6.6,6.2,mapped
+71,PO8,E160,6.1,5.5,mapped
+72,FT8,E211,8.1,7.9,mapped
+73,TP8,E179,10.5,9.8,mapped
+74,FT10,E225,8.2,7.6,mapped
+75,TP10,E190,17.2,16.1,mapped

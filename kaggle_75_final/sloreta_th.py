@@ -12,6 +12,7 @@ Because every step is linear in the data (the noise covariance is the identity a
 The forward object is built by hand (TH-DeepSIF reads a template forward from MNE's sample dataset and overwrites its fields; nothing of the template is used).
 Data: anatomy/leadfield_75_20k_free.npz (lfd_free of TH-DeepSIF's anatomy/leadfield_75_20k.mat, float32; TH-DeepSIF, Carnegie Mellon University, Clear BSD License), anatomy/fs_cortex_20k.mat, anatomy/fs_cortex_20k_region_mapping.mat.
 """
+import os
 import warnings
 from pathlib import Path
 
@@ -41,14 +42,17 @@ def _forward(lfd_free, cortex, nch=NCH):
     return fwd, info, ch_names
 
 
-def vertex_operator(anatomy_dir, lambda2=1.0 / 9.0, depth=0.9):
+def vertex_operator(anatomy_dir, lambda2=1.0 / 9.0, depth=0.9, free_file=None):
     """W_vertex (20484 x 75): MNE sLORETA of TH-DeepSIF at vertex level; also returns the inverse operator pieces needed for checks"""
     import mne
     from mne.minimum_norm import apply_inverse, make_inverse_operator
     mne.set_log_level("ERROR")
     anatomy_dir = Path(anatomy_dir)
-    lfd = np.load(anatomy_dir / "leadfield_75_20k_free.npz", allow_pickle=False)["lfd_free"]
+    free_file = free_file or os.environ.get("ESI_LF_FREE", "leadfield_75_20k_free.npz")     # profile 75map: leadfield_75map_20k_free.npz
+    z = np.load(anatomy_dir / free_file, allow_pickle=False); lfd = z["lfd_free"]
     cortex = loadmat(str(anatomy_dir / "fs_cortex_20k.mat"), simplify_cells=True)
+    if "ori" in z.files:        # leadfields built here (75map): use the normals of the same MNE forward (consistent with the free columns); TH-DeepSIF's own file has none and uses fs_cortex_20k.mat
+        cortex = dict(cortex, ori=z["ori"].astype(float))
     fwd, info, ch_names = _forward(lfd, cortex)
     cov = mne.Covariance(np.eye(NCH), ch_names, [], [], nfree=1000)                                  # identity: "do not whiten" as in TH-DeepSIF
     with warnings.catch_warnings():

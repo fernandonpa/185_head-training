@@ -23,7 +23,7 @@ INPUTS = [s.strip() for s in a.inputs.split(",") if s.strip()]; assert set(INPUT
 BAND = tuple(float(x) for x in a.band.split(",")); GT_BAND = tuple(float(x) for x in a.gt_band.split(",")); assert 0 < BAND[0] < BAND[1] < 250 and 0 < GT_BAND[0] < GT_BAND[1] < 250
 LABEL = {"wide": "no band filter", "band": f"band {BAND[0]:g}-{BAND[1]:g} Hz"}
 from esi_final_metrics import final_metrics            # the same metrics code as the simulated test set
-G = loadmat(R + "/anatomy/leadfield_75_20k.mat")["fwd"].astype(np.float64)
+G = loadmat(R + "/anatomy/" + os.environ.get("ESI_LF_FILE", "leadfield_75_20k.mat"))["fwd"].astype(np.float64)
 dis = loadmat(R + "/anatomy/dis_matrix_fs_20k.mat")["raw_dis_matrix"]
 
 

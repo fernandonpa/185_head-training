@@ -19,3 +19,5 @@ Older notebooks (settings + one call per step; built by `make_notebook_final.py`
 
 Final data generation = the previous broadband generator (`kaggle_185_broadband/make_broadband_generator.py`) with two changes: upper source frequency 250 Hz (was 300) and training SNR normal(10, 4.5) dB truncated to 5-15 dB (was uniform 5-15).
 Evaluation: one map per sample = whole time window (max |J| over the 500 samples per region), truth = union of the true patches.
+
+`make_notebook_map75.py` builds `ViTESI_75map_broadband_newmetrics_kaggle.ipynb`: the same notebook for the 75 mapped sensors of the 257-sensor HydroCel net (own leadfield, `headmodel_75map/`; profile `75map`; env `ESI_LF_FILE` / `ESI_LF_FREE` select the leadfield of the evaluation scripts).

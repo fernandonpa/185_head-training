@@ -63,8 +63,6 @@ MODELS = {
                  model_ctor="models.lstm.HeckerLSTMpl(n_electrodes={n}, hidden_size=85, n_sources=994, bias=False, optimizer=None, lr=1e-3, criterion=None, mc_dropout_rate=0)"),
     "deepsif": dict(label="DeepSIF", team_file="DEEPSIF_model.pt", real_script="eval_real_deepsif.py",
                     model_ctor="models.deepsif.DeepSIFpl(num_sensor={n}, num_source=994, temporal_input_size=500, optimizer=None, lr=1e-3, criterion=None)"),
-    "thdeepsif": dict(label="TH-DeepSIF", team_file="THDEEPSIF_model.pt", real_script="(none: use models.thdeepsif.THDeepSIFpl as below; the high-pass cut-off is stored in the weights)",
-                      model_ctor="models.thdeepsif.THDeepSIFpl(num_sensor={n}, num_source=994, n_times=500, optimizer=None, criterion=None)"),
 }
 
 
@@ -99,7 +97,7 @@ def main():
         if (REPO / "anatomy" / name).exists():
             shutil.copy2(REPO / "anatomy" / name, res / "reference" / name)
     fmt = dict(cfg, n=C.N_ELECTRODES, lf_name=C.LEADFIELD.name, el_name=C.ELECTRODES.name,
-               channel_note={"75": "= electrode_75.mat: the original 75-channel 10-10 montage of the previous team (Fp1, F7, T7, T9, ...)", "185": "= electrodes_185.csv of the validation dataset", "60sub": "= the 60 electrodes selected from the 185 to reproduce the standard 64-electrode net (E61-E64 dropped), in the order of that net; see ccepcoreg_60sub/electrodes_60sub.csv", "256": "= the 256 channels E1..E256 of the coreg-spikes net (validation_ready/coregspikes/electrodes_256.csv)"}.get(C.PIPELINE, "= the 75 electrodes selected from the 185, in the order of the original 75-electrode montage; see ccepcoreg_75sub/electrodes_75sub.csv"))
+               channel_note={"75": "= electrode_75.mat: the original 75-channel 10-10 montage of the previous team (Fp1, F7, T7, T9, ...)", "185": "= electrodes_185.csv of the validation dataset", "60sub": "= the 60 electrodes selected from the 185 to reproduce the standard 64-electrode net (E61-E64 dropped), in the order of that net; see ccepcoreg_60sub/electrodes_60sub.csv", "256": "= the 256 channels E1..E256 of the coreg-spikes net (validation_ready/coregspikes/electrodes_256.csv)", "75map": "= the 75 sensors of the 257-sensor HydroCel net chosen by the mapping of the original 75 electrodes (headmodel_75map/mapping_75map_nearest.csv), in the order of the original montage; Cz = vertex sensor E257"}.get(C.PIPELINE, "= the 75 electrodes selected from the 185, in the order of the original 75-electrode montage; see ccepcoreg_75sub/electrodes_75sub.csv"))
     fmt["ref_note"] = {"75": "NOT re-referenced, exactly as the previous team trained (leadfield not average-referenced; the P2/P3 seizure data and the DeepSIF validation data are average-referenced, the model was found insensitive to this)"}.get(C.PIPELINE, "average-referenced")
     fmt["model_ctor"] = cfg["model_ctor"].format(n=C.N_ELECTRODES)
     (res / "README_RESULTS.md").write_text(README.format(**fmt))
