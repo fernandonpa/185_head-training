@@ -66,8 +66,10 @@ if __name__ == "__main__":
         for k, i in enumerate(idx):
             seeds, patches = store.seeds_patches(i); eeg = X[k]
             allp = np.unique(np.concatenate([np.unique(p) for p in patches]))
-            maps = {nm: utl.gfp_scaling((EEGM[nm][k] if a.arch == "thdeepsif" else eeg), OUTS[nm][k].float().clone(), Gt).numpy().astype(float) for nm in VITS}      # TH-DeepSIF: the output explains the high-passed EEG it was given, so the GFP scaling uses that EEG; maps[SL_NAME] = SLW @ eeg.numpy().astype(float)
+            # TH-DeepSIF: its output explains the high-passed EEG it was given, so the GFP scaling uses that EEG
+            maps = {nm: utl.gfp_scaling((EEGM[nm][k] if a.arch == "thdeepsif" else eeg), OUTS[nm][k].float().clone(), Gt).numpy().astype(float) for nm in VITS}; maps[SL_NAME] = SLW @ eeg.numpy().astype(float)
             for nm, J in maps.items():
                 rows.append(dict(sample=i, unit=i, snr_db=a.snr, model=nm, n_patches=len(seeds), n_true_regions=len(allp), **final_metrics(J, allp, dis)))
         if (b0 // a.batch) % 5 == 0: print(f"shard {a.shard}: {b0 + len(idx)}/{len(ids)}  {time.time() - t0:.0f}s", flush=True)
+    assert SL_NAME in {r["model"] for r in rows}, "the sLORETA reference is missing from the results"
     os.makedirs(a.out, exist_ok=True); pd.DataFrame(rows).to_csv(os.path.join(a.out, f"{a.tag}_{int(a.snr)}dB_shard{a.shard}.csv"), index=False); print("done", len(rows))
