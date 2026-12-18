@@ -1,3 +1,5 @@
+**Final architecture:** `ViTESI_75_broadband_newmetrics_kaggle.ipynb` = the original broadband notebook (embedded helper files, one cell per step) with the evaluation replaced by the final whole-window metrics (built by `make_notebook_orig_newmetrics.py`; upper source frequency = `BB_HIGH_HZ`, uniform 5-15 dB training noise).
+
 # kaggle_75_final: final ViT-ESI (75 electrodes) data generation, training and evaluation
 
 Notebook with ONE variable (the upper source frequency): `ViTESI_75_bb_variable_kaggle.ipynb` (`BB_HIGH_HZ`, default 350; built by `make_notebook_variable.py`; shows the commands of every step like the original broadband notebook; uniform 5-15 dB noise; everything else from `pipeline.DEFAULTS`; results in `results_75_bb<BB_HIGH_HZ>_uniform/`).
