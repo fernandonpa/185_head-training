@@ -14,7 +14,7 @@ _pa, _ = _pre.parse_known_args(); R = _pa.repo
 sys.path.insert(0, R + "/model_training")
 from models.vit import EEGViTpl
 ap = argparse.ArgumentParser(parents=[_pre], allow_abbrev=False)
-ap.add_argument("--arch", default="vit", choices=["vit", "deepsif", "cnn1d", "lstm"], help="architecture of the --model weights"); ap.add_argument("--data_root", required=True); ap.add_argument("--out", required=True); ap.add_argument("--model", action="append", default=[], help="NAME=PATH ViT-ESI 75 weights (state dict)")
+ap.add_argument("--sloreta", default="th", choices=["th", "region"], help="sLORETA reference: th = TH-DeepSIF's (MNE) implementation, region = region-level closed form"); ap.add_argument("--arch", default="vit", choices=["vit", "deepsif", "cnn1d", "lstm"], help="architecture of the --model weights"); ap.add_argument("--data_root", required=True); ap.add_argument("--out", required=True); ap.add_argument("--model", action="append", default=[], help="NAME=PATH ViT-ESI 75 weights (state dict)")
 ap.add_argument("--esi", default=HERE); ap.add_argument("--n", type=int, default=1000); ap.add_argument("--shard", type=int, default=0); ap.add_argument("--nshards", type=int, default=1)
 ap.add_argument("--inputs", default="wide,band"); ap.add_argument("--band", default="80,200"); ap.add_argument("--gt_band", default="80,240"); ap.add_argument("--device", default="cpu"); ap.add_argument("--threads", type=int, default=2); ap.add_argument("--noise_seed", type=int, default=2000)
 a = ap.parse_args(); torch.set_num_threads(a.threads); dev = torch.device(a.device); os.makedirs(a.out, exist_ok=True)
@@ -48,7 +48,10 @@ team = {}
 for s in a.model:
     n, _, p_ = s.partition("="); assert n and p_, s; team[n] = load_vit(p_)
 assert team, "no --model given"
-alpha = float(np.trace(G @ G.T) / 75) / 3.0 ** 2; K = G.T @ np.linalg.inv(G @ G.T + alpha * np.eye(75)); SLW = K / np.sqrt(np.einsum("sn,ns->s", K, G))[:, None]
+if a.sloreta == "th":       # sLORETA of TH-DeepSIF (MNE: vertex level, free leadfield + cortex normals, depth 0.9, average reference, lambda2 = 1/9, identity noise covariance, first vertex of each region), as one 994 x 75 operator
+    import sloreta_th; SLW = sloreta_th.sloreta_operator(os.path.join(R, "anatomy")); SL_NAME = "sLORETA (TH-DeepSIF)"
+else:                       # region-level sLORETA (identity prior, no depth weighting, no average reference), MNE-default regularisation (SNR 3)
+    alpha = float(np.trace(G @ G.T) / 75) / 3.0 ** 2; K = G.T @ np.linalg.inv(G @ G.T + alpha * np.eye(75)); SLW = K / np.sqrt(np.einsum("sn,ns->s", K, G))[:, None]; SL_NAME = "sLORETA 75"
 
 
 def generate_pink_noise(n, alpha=1):
@@ -106,6 +109,6 @@ for k, (c, i) in enumerate(jobs):
         for name, m in team.items():
             with torch.no_grad(): jh = m(torch.from_numpy(np.ascontiguousarray(x)).float()[None].to(dev))[0].cpu().numpy().astype(np.float64)
             rows.append(dict(**base, model=name, input=LABEL[variant], **final_metrics(jh, truth, dis)))
-        rows.append(dict(**base, model="sLORETA 75", input=LABEL[variant], **final_metrics(SLW @ x, truth, dis)))
+        rows.append(dict(**base, model=SL_NAME, input=LABEL[variant], **final_metrics(SLW @ x, truth, dis)))
     if k % 20 == 0: print(f"shard {a.shard}: {k + 1}/{len(jobs)}  {time.time() - t0:.0f}s", flush=True)
 pd.DataFrame(rows).to_csv(os.path.join(a.out, f"thdata_final_shard{a.shard}.csv"), index=False); print("done", len(rows), "rows,", f"{time.time() - t0:.0f}s")

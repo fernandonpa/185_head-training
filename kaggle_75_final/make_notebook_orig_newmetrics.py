@@ -21,7 +21,7 @@ t = src(cells[0])
 t = sub(t, "# ViT-ESI, **75 electrodes (TH-DeepSIF's original set)**, broadband (1-300 Hz) sources, random training SNR 5-15 dB -- generate -> train -> test -> validate on the TH-DeepSIF data",
         "# ViT-ESI, **75 electrodes (TH-DeepSIF's original set)**, broadband sources (1 ... `BB_HIGH_HZ` Hz, default 300), random training SNR 5-15 dB -- generate -> train -> test -> validate on the TH-DeepSIF data (final evaluation metrics)")
 t = sub(t, "ERP **x (1 + band-limited carrier 1-300 Hz)**", "ERP **x (1 + band-limited carrier 1 ... `BB_HIGH_HZ` Hz)**")
-t = sub(t, "Besides the new model, the 6000-sample ERP-only ViT-ESI and the previous team's original ViT-ESI (both from the repository, `kaggle_thdeepsif_test/weights/`) are run on the same input for comparison. ", "sLORETA (75-electrode leadfield) is run on the same input as the reference. ")
+t = sub(t, "Besides the new model, the 6000-sample ERP-only ViT-ESI and the previous team's original ViT-ESI (both from the repository, `kaggle_thdeepsif_test/weights/`) are run on the same input for comparison. ", "sLORETA is run on the same input as the reference, in the implementation of TH-DeepSIF (MNE-Python: vertex level, free leadfield with cortex normals, depth weighting 0.9, average reference, lambda2 = 1/9, first vertex of each region; `sloreta_th.py`). ")
 t = sub(t, "Files in `results_75_bb/` (zipped to `/kaggle/working/results_75_bb.zip`): `training/`, `test/` (10 dB), `test_snr5/`, `test_snr15/`, `test_by_snr.csv`, `thdata_validation/`, ",
         "**Evaluation (final metrics).** One map per sample = the **whole time window** (maximum of |J| over the 500 samples, per region), truth = the union of all true patches. Metrics: **Otsu symmetric location error** (as in TH-DeepSIF), **AUC**, **AUPRC**, **Wasserstein-1 distance** (mm) and **Wasserstein skill**, **peak distance**, **energy fraction**, Otsu **precision** and **recall**; median over samples with a 95 % bootstrap interval; ViT-ESI and sLORETA.\n\n"
         "Files in `results_75_bb<BB_HIGH_HZ>/` (zipped to `/kaggle/working/results_75_bb<BB_HIGH_HZ>.zip`): `training/`, `per_sample/`, `test_per_sample.csv`, `test_summary_by_snr_model.csv`, `test_summary_10dB_by_patches_model.csv`, `thdata_validation/`, ")
@@ -47,7 +47,7 @@ t = t[:m.start()] + "# band-aware version of the data check (reads the upper lim
 put(cells[7], t)
 
 # ------------------------------------------------------------------ evaluation files (embedded like the other helpers)
-EVAL_FILES = ["esi_metrics.py", "esi_geo.py", "esi_stats.py", "esi_final_metrics.py", "esi_eval_final.py", "eval_thdata_final.py"]
+EVAL_FILES = ["esi_metrics.py", "esi_geo.py", "esi_stats.py", "esi_final_metrics.py", "esi_eval_final.py", "eval_thdata_final.py", "sloreta_th.py"]
 embedded = "{\n" + "".join(f"    {n!r}: {(HERE / n).read_text(encoding='utf8')!r},\n" for n in EVAL_FILES) + "}"
 
 MET_DEF = '''

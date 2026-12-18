@@ -1,9 +1,3 @@
-**Baselines:** `CNN1D_75_broadband_newmetrics_kaggle.ipynb` and `LSTM_75_broadband_newmetrics_kaggle.ipynb` = the DeepSIF notebook with the team's 1D-CNN / LSTM (same data, noise, whole-window metrics, TH-DeepSIF trials); built by `make_notebook_baselines.py`; the evaluation scripts take `--arch vit|deepsif|cnn1d|lstm`.
-
-**DeepSIF:** `DeepSIF_75_broadband_newmetrics_kaggle.ipynb` = the final ViT-ESI notebook with the model replaced by the team's DeepSIF (same data, same noise, same whole-window metrics, same TH-DeepSIF trials); built by `make_notebook_deepsif.py`; the evaluation scripts take `--arch vit|deepsif`.
-
-**Final architecture:** `ViTESI_75_broadband_newmetrics_kaggle.ipynb` = the original broadband notebook (embedded helper files, one cell per step) with the evaluation replaced by the final whole-window metrics (built by `make_notebook_orig_newmetrics.py`; upper source frequency = `BB_HIGH_HZ`, uniform 5-15 dB training noise).
-
 # kaggle_75_final: final ViT-ESI (75 electrodes) data generation, training and evaluation
 
 Notebook with ONE variable (the upper source frequency): `ViTESI_75_bb_variable_kaggle.ipynb` (`BB_HIGH_HZ`, default 350; built by `make_notebook_variable.py`; shows the commands of every step like the original broadband notebook; uniform 5-15 dB noise; everything else from `pipeline.DEFAULTS`; results in `results_75_bb<BB_HIGH_HZ>_uniform/`).
@@ -18,6 +12,7 @@ Older notebooks (settings + one call per step; built by `make_notebook_final.py`
 | `verify_broadband.py` | checks of the broadband data and of the training-SNR distribution (mean and std of the chosen distribution) |
 | `esi_final_metrics.py` | whole-window evaluation of one estimate: Otsu symmetric LE (TH-DeepSIF), Otsu precision / recall, AUC, AUPRC, Wasserstein-1 and skill, peak distance, energy fraction |
 | `esi_eval_final.py` | simulated test set (seed 1): ViT-ESI and sLORETA at one test SNR (sharded) |
+| `sloreta_th.py` | sLORETA as in TH-DeepSIF (MNE-Python, vertex level, depth 0.9, average reference, lambda2 = 1/9, first vertex per region) built once as a 994 x 75 operator; needs `anatomy/leadfield_75_20k_free.npz` (free-orientation leadfield of TH-DeepSIF, Clear BSD). `--sloreta region` in the evaluation scripts selects the old region-level closed form |
 | `eval_thdata_final.py` | simulated trials of TH-DeepSIF (single / two sources), same metrics, without band filter and with a band-pass |
 | `esi_metrics.py`, `esi_geo.py`, `esi_stats.py` | evaluation-protocol metrics, cortical graph distances (built from `anatomy/`), bootstrap statistics |
 
