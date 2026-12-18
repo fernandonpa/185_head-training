@@ -14,7 +14,7 @@ _pa, _ = _pre.parse_known_args(); R = _pa.repo
 sys.path.insert(0, R + "/model_training")
 from models.vit import EEGViTpl
 ap = argparse.ArgumentParser(parents=[_pre], allow_abbrev=False)
-ap.add_argument("--sloreta", default="th", choices=["th", "region"], help="sLORETA reference: th = TH-DeepSIF's (MNE) implementation, region = region-level closed form"); ap.add_argument("--arch", default="vit", choices=["vit", "deepsif", "cnn1d", "lstm"], help="architecture of the --model weights"); ap.add_argument("--data_root", required=True); ap.add_argument("--out", required=True); ap.add_argument("--model", action="append", default=[], help="NAME=PATH ViT-ESI 75 weights (state dict)")
+ap.add_argument("--sloreta", default="th", choices=["th", "region"], help="sLORETA reference: th = TH-DeepSIF's (MNE) implementation, region = region-level closed form"); ap.add_argument("--arch", default="vit", choices=["vit", "deepsif", "cnn1d", "lstm", "thdeepsif"], help="architecture of the --model weights"); ap.add_argument("--data_root", required=True); ap.add_argument("--out", required=True); ap.add_argument("--model", action="append", default=[], help="NAME=PATH ViT-ESI 75 weights (state dict)")
 ap.add_argument("--esi", default=HERE); ap.add_argument("--n", type=int, default=1000); ap.add_argument("--shard", type=int, default=0); ap.add_argument("--nshards", type=int, default=1)
 ap.add_argument("--inputs", default="wide,band"); ap.add_argument("--band", default="80,200"); ap.add_argument("--gt_band", default="80,240"); ap.add_argument("--device", default="cpu"); ap.add_argument("--threads", type=int, default=2); ap.add_argument("--noise_seed", type=int, default=2000)
 a = ap.parse_args(); torch.set_num_threads(a.threads); dev = torch.device(a.device); os.makedirs(a.out, exist_ok=True)
@@ -37,6 +37,9 @@ def load_vit(p):
     elif a.arch == "lstm":
         from models.lstm import HeckerLSTMpl
         m = HeckerLSTMpl(n_electrodes=75, hidden_size=85, n_sources=994, bias=False, optimizer=None, lr=1e-3, criterion=None)
+    elif a.arch == "thdeepsif":
+        from models.thdeepsif import THDeepSIFpl
+        m = THDeepSIFpl(num_sensor=75, num_source=994, n_times=500, optimizer=None, criterion=None)       # TH-DeepSIF transformer; the high-pass cut-off it was trained with is a buffer of the weights
     else:
         m = EEGViTpl(num_sensor=75, num_source=994, n_times=500, embed_dim=256, depth=6, num_heads=8, mlp_dim=512, dropout=0.1, optimizer=None, lr=1e-3, criterion=None)
     sd = torch.load(p, map_location="cpu", weights_only=True); sd = sd["state_dict"] if isinstance(sd, dict) and "state_dict" in sd else sd
@@ -105,7 +108,10 @@ for k, (c, i) in enumerate(jobs):
     base = dict(condition=c, trial=i, unit=f"{c}_{i}", snr_db=snr, n_sources=len(seeds), n_true_regions=len(truth))
     for variant, X in (("wide", wide), ("band", band)):
         if variant not in INPUTS: continue
-        x = sg.resample_poly(X.T, 2, 1, axis=1)[:, start:start + 500]; x = x / np.abs(x).max()           # (75, 500) at 1000 Hz
+        if a.arch == "thdeepsif":       # TH-DeepSIF handles any length up to 500 samples at its own 500 Hz (the high-pass inside the model is then at the right frequency): the 450 samples of the trial as they are, like the authors' evaluation loader
+            x = np.ascontiguousarray(X.T); x = x / np.abs(x).max()           # (75, 450) at 500 Hz
+        else:
+            x = sg.resample_poly(X.T, 2, 1, axis=1)[:, start:start + 500]; x = x / np.abs(x).max()           # (75, 500) at 1000 Hz
         for name, m in team.items():
             with torch.no_grad(): jh = m(torch.from_numpy(np.ascontiguousarray(x)).float()[None].to(dev))[0].cpu().numpy().astype(np.float64)
             rows.append(dict(**base, model=name, input=LABEL[variant], **final_metrics(jh, truth, dis)))

@@ -63,6 +63,8 @@ MODELS = {
                  model_ctor="models.lstm.HeckerLSTMpl(n_electrodes={n}, hidden_size=85, n_sources=994, bias=False, optimizer=None, lr=1e-3, criterion=None, mc_dropout_rate=0)"),
     "deepsif": dict(label="DeepSIF", team_file="DEEPSIF_model.pt", real_script="eval_real_deepsif.py",
                     model_ctor="models.deepsif.DeepSIFpl(num_sensor={n}, num_source=994, temporal_input_size=500, optimizer=None, lr=1e-3, criterion=None)"),
+    "thdeepsif": dict(label="TH-DeepSIF", team_file="THDEEPSIF_model.pt", real_script="(none: use models.thdeepsif.THDeepSIFpl as below; the high-pass cut-off is stored in the weights)",
+                      model_ctor="models.thdeepsif.THDeepSIFpl(num_sensor={n}, num_source=994, n_times=500, optimizer=None, criterion=None)"),
 }
 
 

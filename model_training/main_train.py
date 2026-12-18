@@ -184,6 +184,17 @@ parser.add_argument(
          "precision can further speed up GPU training once it is no longer I/O-bound).",
 )
 
+parser.add_argument(
+    "-highpass_hz",
+    type=float,
+    default=0.0,
+    help="THDEEPSIF only: high-pass cut-off (Hz) applied to the EEG (inside the model) and to the training targets, as in TH-DeepSIF "
+         "(--highpassed_eeg 80 --is_highpassed 1). 0 = no filtering.",
+)
+parser.add_argument("-th_dropout", type=float, default=0.3, help="THDEEPSIF dropout (published TH-DeepSIF model: 0.3)")
+parser.add_argument("-th_lr", type=float, default=3e-4, help="THDEEPSIF learning rate (TH-DeepSIF: 3e-4)")
+parser.add_argument("-th_layers", type=int, default=6, help="THDEEPSIF number of Transformer encoder layers (TH-DeepSIF: 6)")
+
 args = parser.parse_args()
 
 # ------ where to save results -------- #
@@ -322,6 +333,10 @@ else:
     sys.exit("unknown simulation type (argument simu_type)")
 
 
+if args.model.upper() == "THDEEPSIF" and args.highpass_hz > 0:
+    from models.thdeepsif import HighpassTargets
+    ds_dataset = HighpassTargets(ds_dataset, args.highpass_hz)       # sources high-passed like in TH-DeepSIF's loader (the EEG is filtered inside the model)
+
 effective_len = len(ds_dataset)
 if effective_len <= 0:
     sys.exit("Dataset is empty (no samples found). Check your simulation folder and match JSON.")
@@ -436,6 +451,25 @@ elif args.model.upper() in ("VIT", "EEGVIT", "TRANSFORMER"):
         "optimizer": torch.optim.Adam,
         "lr": lr,
         "criterion": crit,
+    }
+    model = net(**net_parameters)
+
+##------------------ TH-DeepSIF (Rong et al. 2026) ----------------##
+elif args.model.upper() == "THDEEPSIF":
+    from models.thdeepsif import THDeepSIFpl as net
+
+    net_parameters = {
+        "num_sensor": n_electrodes,
+        "num_source": n_sources,
+        "n_times": args.n_times,
+        "num_layers": args.th_layers,
+        "dropout": args.th_dropout,
+        "highpass_hz": args.highpass_hz,
+        "lr": args.th_lr,
+        "weight_decay": 1e-6,
+        "t_max": args.ep,                      # cosine annealing over the whole training (TH-DeepSIF: T_max = 50 = number of epochs)
+        "optimizer": torch.optim.Adam,
+        "criterion": torch.nn.MSELoss(reduction="sum"),       # TH-DeepSIF loss (-loss is ignored for this model)
     }
     model = net(**net_parameters)
 

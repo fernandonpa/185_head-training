@@ -13,6 +13,7 @@ Older notebooks (settings + one call per step; built by `make_notebook_final.py`
 | `esi_final_metrics.py` | whole-window evaluation of one estimate: Otsu symmetric LE (TH-DeepSIF), Otsu precision / recall, AUC, AUPRC, Wasserstein-1 and skill, peak distance, energy fraction |
 | `esi_eval_final.py` | simulated test set (seed 1): ViT-ESI and sLORETA at one test SNR (sharded) |
 | `sloreta_th.py` | sLORETA as in TH-DeepSIF (MNE-Python, vertex level, depth 0.9, average reference, lambda2 = 1/9, first vertex per region) built once as a 994 x 75 operator; needs `anatomy/leadfield_75_20k_free.npz` (free-orientation leadfield of TH-DeepSIF, Clear BSD). `--sloreta region` in the evaluation scripts selects the old region-level closed form |
+| `make_notebook_thdeepsif.py` | builds `TH-DeepSIF_75_broadband_newmetrics_kaggle.ipynb` (TH-DeepSIF transformer, its own recipe: MSE-sum, Adam 3e-4, cosine annealing, 80 Hz high-pass; model in `model_training/models/thdeepsif.py`, `main_train.py -model THDEEPSIF`) |
 | `eval_thdata_final.py` | simulated trials of TH-DeepSIF (single / two sources), same metrics, without band filter and with a band-pass |
 | `esi_metrics.py`, `esi_geo.py`, `esi_stats.py` | evaluation-protocol metrics, cortical graph distances (built from `anatomy/`), bootstrap statistics |
 

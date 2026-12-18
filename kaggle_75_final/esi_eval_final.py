@@ -18,7 +18,7 @@ ap = argparse.ArgumentParser(parents=[_pre], allow_abbrev=False)
 ap.add_argument("--store", required=True); ap.add_argument("--model", action="append", required=True, help="NAME=PATH of ViT-ESI 75 weights (repeat)"); ap.add_argument("--esi", default=HERE); ap.add_argument("--out", default=HERE)
 ap.add_argument("--n", type=int, default=2000); ap.add_argument("--snr", type=float, default=10.0); ap.add_argument("--batch", type=int, default=32)
 ap.add_argument("--noise_seed", type=int, default=1000); ap.add_argument("--shard", type=int, default=0); ap.add_argument("--nshards", type=int, default=1); ap.add_argument("--device", default="cpu"); ap.add_argument("--threads", type=int, default=2)
-ap.add_argument("--sloreta", default="th", choices=["th", "region"], help="sLORETA reference: th = TH-DeepSIF's (MNE) implementation, region = region-level closed form"); ap.add_argument("--tag", default="final"); ap.add_argument("--arch", default="vit", choices=["vit", "deepsif", "cnn1d", "lstm"], help="architecture of the --model weights")
+ap.add_argument("--sloreta", default="th", choices=["th", "region"], help="sLORETA reference: th = TH-DeepSIF's (MNE) implementation, region = region-level closed form"); ap.add_argument("--tag", default="final"); ap.add_argument("--arch", default="vit", choices=["vit", "deepsif", "cnn1d", "lstm", "thdeepsif"], help="architecture of the --model weights")
 a = ap.parse_args(); torch.set_num_threads(a.threads); dev = torch.device(a.device)
 sys.path.insert(0, a.esi); sys.path.insert(0, HERE); import esi_metrics as EM
 from esi_final_metrics import final_metrics
@@ -34,6 +34,9 @@ def load_vit(path):
     elif a.arch == "lstm":
         from models.lstm import HeckerLSTMpl
         m_ = HeckerLSTMpl(n_electrodes=75, hidden_size=85, n_sources=994, bias=False, optimizer=None, lr=1e-3, criterion=None)   # the team's LSTM (Hecker et al.; main_train.py: hidden 85)
+    elif a.arch == "thdeepsif":
+        from models.thdeepsif import THDeepSIFpl
+        m_ = THDeepSIFpl(num_sensor=75, num_source=994, n_times=500, optimizer=None, criterion=None)       # TH-DeepSIF transformer; the high-pass cut-off it was trained with is a buffer of the weights
     else:
         m_ = EEGViTpl(num_sensor=75, num_source=994, n_times=500, embed_dim=256, depth=6, num_heads=8, mlp_dim=512, dropout=0.1, optimizer=None, lr=1e-3, criterion=None)
     sd = torch.load(path, map_location="cpu", weights_only=True); sd = sd["state_dict"] if isinstance(sd, dict) and "state_dict" in sd else sd
@@ -59,10 +62,11 @@ if __name__ == "__main__":
         X = torch.from_numpy(np.stack(E)).float(); OUTS = {}
         with torch.no_grad():
             for nm, mdl in VITS.items(): OUTS[nm] = mdl(X.to(dev)).cpu()
+            EEGM = {nm: (mdl._prep(X.to(dev)).cpu() if a.arch == "thdeepsif" else X) for nm, mdl in VITS.items()}
         for k, i in enumerate(idx):
             seeds, patches = store.seeds_patches(i); eeg = X[k]
             allp = np.unique(np.concatenate([np.unique(p) for p in patches]))
-            maps = {nm: utl.gfp_scaling(eeg, OUTS[nm][k].float().clone(), Gt).numpy().astype(float) for nm in VITS}; maps[SL_NAME] = SLW @ eeg.numpy().astype(float)
+            maps = {nm: utl.gfp_scaling((EEGM[nm][k] if a.arch == "thdeepsif" else eeg), OUTS[nm][k].float().clone(), Gt).numpy().astype(float) for nm in VITS}      # TH-DeepSIF: the output explains the high-passed EEG it was given, so the GFP scaling uses that EEG; maps[SL_NAME] = SLW @ eeg.numpy().astype(float)
             for nm, J in maps.items():
                 rows.append(dict(sample=i, unit=i, snr_db=a.snr, model=nm, n_patches=len(seeds), n_true_regions=len(allp), **final_metrics(J, allp, dis)))
         if (b0 // a.batch) % 5 == 0: print(f"shard {a.shard}: {b0 + len(idx)}/{len(ids)}  {time.time() - t0:.0f}s", flush=True)
