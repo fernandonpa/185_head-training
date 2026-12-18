@@ -14,7 +14,7 @@ _pa, _ = _pre.parse_known_args(); R = _pa.repo
 sys.path.insert(0, R + "/model_training")
 from models.vit import EEGViTpl
 ap = argparse.ArgumentParser(parents=[_pre], allow_abbrev=False)
-ap.add_argument("--arch", default="vit", choices=["vit", "deepsif"], help="architecture of the --model weights"); ap.add_argument("--data_root", required=True); ap.add_argument("--out", required=True); ap.add_argument("--model", action="append", default=[], help="NAME=PATH ViT-ESI 75 weights (state dict)")
+ap.add_argument("--arch", default="vit", choices=["vit", "deepsif", "cnn1d", "lstm"], help="architecture of the --model weights"); ap.add_argument("--data_root", required=True); ap.add_argument("--out", required=True); ap.add_argument("--model", action="append", default=[], help="NAME=PATH ViT-ESI 75 weights (state dict)")
 ap.add_argument("--esi", default=HERE); ap.add_argument("--n", type=int, default=1000); ap.add_argument("--shard", type=int, default=0); ap.add_argument("--nshards", type=int, default=1)
 ap.add_argument("--inputs", default="wide,band"); ap.add_argument("--band", default="80,200"); ap.add_argument("--gt_band", default="80,240"); ap.add_argument("--device", default="cpu"); ap.add_argument("--threads", type=int, default=2); ap.add_argument("--noise_seed", type=int, default=2000)
 a = ap.parse_args(); torch.set_num_threads(a.threads); dev = torch.device(a.device); os.makedirs(a.out, exist_ok=True)
@@ -31,6 +31,12 @@ def load_vit(p):
     if a.arch == "deepsif":
         from models.deepsif import DeepSIFpl
         m = DeepSIFpl(num_sensor=75, num_source=994, temporal_input_size=500, optimizer=None, lr=1e-3, criterion=None)
+    elif a.arch == "cnn1d":
+        from models.cnn_1d import CNN1Dpl
+        m = CNN1Dpl(channels=[75, 4096, 994], kernel_size=5, bias=False, optimizer=None, lr=1e-3, criterion=None)
+    elif a.arch == "lstm":
+        from models.lstm import HeckerLSTMpl
+        m = HeckerLSTMpl(n_electrodes=75, hidden_size=85, n_sources=994, bias=False, optimizer=None, lr=1e-3, criterion=None)
     else:
         m = EEGViTpl(num_sensor=75, num_source=994, n_times=500, embed_dim=256, depth=6, num_heads=8, mlp_dim=512, dropout=0.1, optimizer=None, lr=1e-3, criterion=None)
     sd = torch.load(p, map_location="cpu", weights_only=True); sd = sd["state_dict"] if isinstance(sd, dict) and "state_dict" in sd else sd

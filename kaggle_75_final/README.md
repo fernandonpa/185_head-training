@@ -1,3 +1,5 @@
+**Baselines:** `CNN1D_75_broadband_newmetrics_kaggle.ipynb` and `LSTM_75_broadband_newmetrics_kaggle.ipynb` = the DeepSIF notebook with the team's 1D-CNN / LSTM (same data, noise, whole-window metrics, TH-DeepSIF trials); built by `make_notebook_baselines.py`; the evaluation scripts take `--arch vit|deepsif|cnn1d|lstm`.
+
 **DeepSIF:** `DeepSIF_75_broadband_newmetrics_kaggle.ipynb` = the final ViT-ESI notebook with the model replaced by the team's DeepSIF (same data, same noise, same whole-window metrics, same TH-DeepSIF trials); built by `make_notebook_deepsif.py`; the evaluation scripts take `--arch vit|deepsif`.
 
 **Final architecture:** `ViTESI_75_broadband_newmetrics_kaggle.ipynb` = the original broadband notebook (embedded helper files, one cell per step) with the evaluation replaced by the final whole-window metrics (built by `make_notebook_orig_newmetrics.py`; upper source frequency = `BB_HIGH_HZ`, uniform 5-15 dB training noise).
