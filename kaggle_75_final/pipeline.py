@@ -45,7 +45,7 @@ def _gpu_snapshot(tag):
         pass
 
 
-def _parallel(cmds, log_prefix):
+def parallel(cmds, log_prefix):
     """Start all commands at once, wait for them, raise (with the tail of the failing log) if one fails."""
     procs, logs = [], []
     for k, cmd in enumerate(cmds):
@@ -131,6 +131,11 @@ def generate_data():
     run([sys.executable, R / "kaggle_185" / "generate_data_185.py", "--root", C["DATA_ROOT"], "--logs_dir", C["LOGS"], "--n_train", C["N_TRAIN"], "--n_test", C["N_TEST"], "--train_name", C["TRAIN_NAME"],
          "--test_name", C["TEST_NAME"], "--seed_train", C["SEED_TRAIN"], "--seed_test", C["SEED_TEST"]], "data_generation.log", env=env, cwd=R)
     C["STEP_TIMES"]["data_generation_s"] = time.time() - t0
+    print_data_manifest()
+
+
+def print_data_manifest():
+    """sample counts, patch histogram and the broadband parameters of the generated data"""
     for k, v in json.load(open(C["DATA_ROOT"] / "data_manifest.json"))["splits"].items():
         print(k, "| samples", v["n_eeg_files"], "| patches", v["n_patch_hist"], "| orders", v["order_hist"], "| problems", v["problems"] or "none")
     print(open(C["SIMU"] / C["TRAIN_NAME"] / "broadband_params.json").read())
@@ -138,13 +143,22 @@ def generate_data():
 
 def verify_data():
     """Checks of the broadband data and of the random training SNR (stops if anything fails); one sample figure."""
-    from IPython.display import Image, display
-    import matplotlib.pyplot as plt
-    from scipy.io import loadmat
     run([sys.executable, "-I", C["SCRIPTS"] / "verify_broadband.py", "--repo", C["REPO_DIR"], "--root", C["DATA_ROOT"], "--split", C["TRAIN_NAME"], "--reference_root", C["REF_ROOT"], "--reference_split", "ref_erp_only",
          "--out", C["BB_DIR"], "--snr_lo", C["SNR_LO"], "--snr_hi", C["SNR_HI"], "--n_check", 100, "--leadfield", C["LEADFIELD"]], "verify_broadband.log")
+    show_check_figures(); sample_figure()
+
+
+def show_check_figures():
+    """spectrum and training-SNR figures written by verify_broadband.py; removes the ERP-only reference data"""
+    from IPython.display import Image, display
     for f in ("fig_broadband_spectrum.png", "fig_training_snr.png"): display(Image(str(C["BB_DIR"] / f)))
     shutil.rmtree(C["REF_ROOT"], ignore_errors=True)
+
+
+def sample_figure():
+    """EEG and source waveforms of generated sample 1"""
+    import matplotlib.pyplot as plt
+    from scipy.io import loadmat
     d = C["SIMU"] / C["TRAIN_NAME"]
     eeg = loadmat(d / "eeg" / "infdb" / "1_eeg.mat", simplify_cells=True)["eeg_data"]["EEG"]; src = np.atleast_2d(loadmat(d / "sources" / "Jact" / "1_src_act.mat", simplify_cells=True)["Jact"]["Jact"])
     fig, ax = plt.subplots(1, 2, figsize=(13, 3.5)); ax[0].plot(eeg.T, lw=0.3); ax[0].set_title(f"sample 1: EEG {eeg.shape} (75 electrodes, 500 samples at 1000 Hz, before noise)")
@@ -162,15 +176,21 @@ def train():
            "-leadfield_mat", C["LEADFIELD"], "-vit_embed_dim", 256, "-vit_depth", 6, "-vit_heads", 8, "-vit_mlp_dim", 512, "-vit_dropout", 0.1,
            "-simu_folder", C["SIMU"] / C["TRAIN_NAME"], "-n_epochs", C["N_EPOCHS"]]
     run(cmd, "training.log", env={"ESI185_RECORDS_DIR": str(C["TRAIN_REC"]), "ESI_SNR_RANGE": f"{C['SNR_LO']},{C['SNR_HI']}", "ESI_SNR_DIST": C["SNR_DIST"]}, cwd=R / "model_training")
-    C["STEP_TIMES"]["training_s"] = time.time() - t0; _gpu_snapshot("after_training")
+    C["STEP_TIMES"]["training_s"] = time.time() - t0; training_report()
+
+
+def training_report():
+    """GPU snapshot after training, loss table and curve"""
+    import matplotlib.pyplot as plt
+    _gpu_snapshot("after_training")
     ep = pd.read_csv(C["TRAIN_REC"] / "training_epochs.csv")
     print(ep.tail(5).to_string()); print(f"epochs: {len(ep)} | best validation loss {ep.val_loss.min():.4f} at epoch {int(ep.loc[ep.val_loss.idxmin(), 'epoch'])}")
     ep.plot(x="epoch", y=["train_loss", "val_loss"], figsize=(8, 3), title="loss"); plt.savefig(C["FIGS"] / "fig_training_curves.png", dpi=120); plt.show()
 
 
-def evaluate_test():
-    """Whole-window evaluation of the 2000 test samples at every test SNR (4 processes on 2 GPUs), summary tables with 95 % bootstrap intervals, tables by number of patches."""
-    t0 = time.time(); R = C["REPO_DIR"]; S = C["SCRIPTS"]
+def prepare_test():
+    """cortical graph distances, best weights -> results/models, compact test store; returns (weights path, store path)"""
+    R = C["REPO_DIR"]; S = C["SCRIPTS"]
     subprocess.run([sys.executable, str(S / "esi_geo.py")], env={**os.environ, "ESI_REPO": str(R)}, check=True)            # cortical graph distances (esi_geo.npz)
     sys.path.insert(0, str(R / "model_training")); sys.path.insert(0, str(S))
     from electrode_token import sources as SS
@@ -184,12 +204,24 @@ def evaluate_test():
     for i in range(0, C["N_TEST"], max(1, C["N_TEST"] // 100)):
         pw = (np.abs(np.fft.rfft(st.dense(i), axis=1)) ** 2).sum(0); sh.append((pw[ff > C["BB_HIGH_HZ"]].sum() / pw.sum(), pw[ff > 34].sum() / pw.sum()))
     print(f"test sources: power above {C['BB_HIGH_HZ']:g} Hz {np.mean([v[0] for v in sh]):.4f} | above 34 Hz {np.mean([v[1] for v in sh]):.3f}")
+    C["STORE"] = store; return weights, store
+
+
+def evaluate_test():
+    """Whole-window evaluation of the 2000 test samples at every test SNR (4 processes on 2 GPUs), summary tables with 95 % bootstrap intervals, tables by number of patches."""
+    t0 = time.time(); R = C["REPO_DIR"]; S = C["SCRIPTS"]; weights, store = prepare_test()
     ps = C["RESULTS"] / "per_sample"; ps.mkdir(exist_ok=True); n_sh = C["N_EVAL_SHARDS"]
     for snr in C["EVAL_SNRS"]:
-        _parallel([[sys.executable, S / "esi_eval_final.py", "--repo", R, "--store", store, "--esi", S, "--out", ps, "--n", C["N_TEST"], "--snr", snr, "--shard", k, "--nshards", n_sh,
+        parallel([[sys.executable, S / "esi_eval_final.py", "--repo", R, "--store", store, "--esi", S, "--out", ps, "--n", C["N_TEST"], "--snr", snr, "--shard", k, "--nshards", n_sh,
                     "--device", f"cuda:{k % C['n_gpus']}", "--batch", 32, "--threads", 1, "--tag", "test", "--model", f"{C['MODEL']}={weights}"] for k in range(n_sh)], f"eval_test_{snr}dB")
         print(snr, "dB done", f"({time.time() - t0:.0f} s so far)")
-    C["STEP_TIMES"]["test_s"] = time.time() - t0
+    C["STEP_TIMES"]["test_s"] = time.time() - t0; summarize_test()
+
+
+def summarize_test():
+    """collect the per-sample files of the test evaluation, median + 95 % bootstrap CI tables"""
+    import esi_stats as ST
+    ps = C["RESULTS"] / "per_sample"
     pd.set_option("display.width", 260); pd.set_option("display.max_columns", 60); pd.set_option("display.max_rows", 500)
     D = pd.concat([pd.read_csv(f) for f in sorted(ps.glob("test_*dB_shard*.csv"))], ignore_index=True); D.to_csv(C["RESULTS"] / "test_per_sample.csv", index=False)
     assert D.groupby(["snr_db", "model"])["sample"].nunique().eq(C["N_TEST"]).all(), "missing samples"; D["peak_in_truth"] = D.peak_in_truth.astype(float)
@@ -204,21 +236,32 @@ def _show(S, idx, label):
     print(label); print(t.pivot_table(index=idx + ["metric"], columns="model", values="value", aggfunc="first", sort=False).to_string())
 
 
-def validate_thdata():
-    """The same whole-window evaluation on the simulated trials of TH-DeepSIF (dataset praneethanjana/th-deepsif-validation-data), without band filter and with a band-pass, both GPUs."""
-    import esi_stats as ST
-    t0 = time.time(); thv = C["RESULTS"] / "thdata_validation"; thv.mkdir(exist_ok=True)
+def find_thdata_root():
+    """folder of the attached dataset praneethanjana/th-deepsif-validation-data (None, with a warning, if it is not attached)"""
     metas = sorted(glob.glob("/kaggle/input/**/trial_metadata.mat", recursive=True)); print("trial_metadata.mat found:", metas)
     root = None
     for m in metas:
         parts = Path(m).parts
         if "single_source" in parts: root = Path(*parts[:parts.index("single_source")])
     if root is None or not any("two_source" in Path(m).parts for m in metas):
-        print("WARNING: the dataset praneethanjana/th-deepsif-validation-data is not attached (Add Input): the TH-DeepSIF validation is skipped."); return
+        print("WARNING: the dataset praneethanjana/th-deepsif-validation-data is not attached (Add Input): the TH-DeepSIF validation is skipped."); return None
+    return root
+
+
+def validate_thdata():
+    """The same whole-window evaluation on the simulated trials of TH-DeepSIF (dataset praneethanjana/th-deepsif-validation-data), without band filter and with a band-pass, both GPUs."""
+    t0 = time.time(); thv = C["RESULTS"] / "thdata_validation"; thv.mkdir(exist_ok=True); root = find_thdata_root()
+    if root is None: return
     n_g = C["n_gpus"]; lo, hi = C["BAND_HZ"]
-    _parallel([[sys.executable, "-I", C["SCRIPTS"] / "eval_thdata_final.py", "--repo", C["REPO_DIR"], "--data_root", root, "--esi", C["SCRIPTS"], "--out", thv, "--n", C["THDATA_N_PER_COND"], "--shard", g, "--nshards", n_g,
+    parallel([[sys.executable, "-I", C["SCRIPTS"] / "eval_thdata_final.py", "--repo", C["REPO_DIR"], "--data_root", root, "--esi", C["SCRIPTS"], "--out", thv, "--n", C["THDATA_N_PER_COND"], "--shard", g, "--nshards", n_g,
                 "--device", f"cuda:{g}", "--threads", 2, "--inputs", "wide,band", "--band", f"{lo},{hi}", "--model", f"{C['MODEL']}={C['WEIGHTS']}"] for g in range(n_g)], "thdata_eval")
-    C["STEP_TIMES"]["thdata_validation_s"] = time.time() - t0; print(f"TH-DeepSIF validation: {C['STEP_TIMES']['thdata_validation_s']:.0f} s")
+    C["STEP_TIMES"]["thdata_validation_s"] = time.time() - t0; print(f"TH-DeepSIF validation: {C['STEP_TIMES']['thdata_validation_s']:.0f} s"); summarize_thdata()
+
+
+def summarize_thdata():
+    """collect the per-trial files of the TH-DeepSIF validation, tables (median + 95 % CI) by condition and input, and by SNR bin"""
+    import esi_stats as ST
+    thv = C["RESULTS"] / "thdata_validation"
     T = pd.concat([pd.read_csv(f) for f in sorted(thv.glob("thdata_final_shard*.csv"))], ignore_index=True); T.to_csv(thv / "per_trial_all.csv", index=False); T["peak_in_truth"] = T.peak_in_truth.astype(float)
     print("trials per condition:", T.groupby("condition").trial.nunique().to_dict(), "| rows:", len(T))
     S3 = ST.summarize(T, ["condition", "input", "model"], MET + ["peak_in_truth"]); S3.to_csv(thv / "thdata_summary_by_condition_input_model.csv", index=False)
