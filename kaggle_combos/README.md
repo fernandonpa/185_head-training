@@ -26,3 +26,5 @@ embedded in the notebook, as in the earlier notebooks.
 | 10 | Dilated stem | 4,298,210 |
 
 (ViT-ESI 3,565,538, 1D-CNN 5,607,424.)
+
+H1 hybrid (h1_model.py, 3,702,394 parameters): C3 + low-rank head + gated sLORETA skip, trained with L_cos + 0.5 L_ms + 0.1 L_fwd and an EMA of the weights (`ESI_COMBO=H1`, evaluation kind `h1`). Notebooks: `H1_hybrid_orig75_broadband_kaggle.ipynb` (original 75) and `H1_hybrid_sub75_broadband_kaggle.ipynb` (selected 75 subset); 8000/2000 samples, 100 epochs, 16-mixed.
