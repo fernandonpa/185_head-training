@@ -28,3 +28,5 @@ embedded in the notebook, as in the earlier notebooks.
 (ViT-ESI 3,565,538, 1D-CNN 5,607,424.)
 
 H1 hybrid (h1_model.py, 3,702,394 parameters): C3 + low-rank head + gated sLORETA skip, trained with L_cos + 0.5 L_ms + 0.1 L_fwd and an EMA of the weights (`ESI_COMBO=H1`, evaluation kind `h1`). Notebooks: `H1_hybrid_orig75_broadband_kaggle.ipynb` (original 75) and `H1_hybrid_sub75_broadband_kaggle.ipynb` (selected 75 subset); 8000/2000 samples, 100 epochs, 16-mixed.
+
+Architectures A (region-query decoder, 134,154 parameters) and B (sharp + broad experts, 6,608,008 parameters) of the design document: `arch_models.py` (`ESI_COMBO=A` or `B`, evaluation kinds `archa`, `archb`), notebooks `A_region_query_orig75_broadband_kaggle.ipynb` and `B_sharp_broad_experts_orig75_broadband_kaggle.ipynb` (same data, training and evaluation as the H1 notebooks).

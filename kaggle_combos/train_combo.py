@@ -1,6 +1,6 @@
 """Train one model of the combination study with the team's main_train.py (unchanged) through the notebook's training wrapper.
 
-    ESI_COMBO=<1..10 or H1> ESI185_RECORDS_DIR=... ESI_SNR_RANGE=5,15 python kaggle_combos/train_combo.py train_2000 -model VIT ... (the arguments of main_train.py)
+    ESI_COMBO=<1..10, H1, A or B> ESI185_RECORDS_DIR=... ESI_SNR_RANGE=5,15 python kaggle_combos/train_combo.py train_2000 -model VIT ... (the arguments of main_train.py)
 
 How it works: main_train.py builds the ViT-ESI with `from models.vit import EEGViTpl as net`.  When the environment variable ESI_COMBO is set, this wrapper replaces
 models.vit.EEGViTpl by combo_models.ComboPL (same constructor arguments) before main_train.py runs, so `-model VIT` trains combination ESI_COMBO instead.  Without ESI_COMBO nothing is
@@ -27,6 +27,11 @@ if os.environ.get("ESI_COMBO") == "H1":                                  # hybri
     import h1_model
     _vit.EEGViTpl = h1_model.H1PL
     print(f"[train_combo] {h1_model.NAME}", flush=True)
+elif os.environ.get("ESI_COMBO") in ("A", "B"):                           # architectures A and B of the design document (kaggle_combos/arch_models.py)
+    import models.vit as _vit
+    import arch_models
+    _vit.EEGViTpl = arch_models.ArchAPL if os.environ["ESI_COMBO"] == "A" else arch_models.ArchBPL
+    print(f"[train_combo] {arch_models.NAMES[os.environ['ESI_COMBO']]}", flush=True)
 elif os.environ.get("ESI_COMBO"):
     import models.vit as _vit
     import combo_models
