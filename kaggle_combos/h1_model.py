@@ -194,7 +194,7 @@ def _selftest():
     # all parameters receive gradient (needed for DDP without find_unused_parameters)
     total, l_cos, l_ms, l_fwd = m._losses(x, s, y); total.backward()
     missing = [k for k, p in m.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()]; assert not missing, missing
-    print("losses", [round(float(v), 4) for v in (total, l_cos, l_ms, l_fwd)], "| all parameters have finite gradients")
+    print("losses", [round(float(v.detach()), 4) for v in (total, l_cos, l_ms, l_fwd)], "| all parameters have finite gradients")
     # L_fwd is 0 for a prediction that explains the EEG exactly, and scale free
     Gt = m.G; s0 = torch.randn(2, 994, 50); e0 = torch.einsum("er,brt->bet", Gt, s0); _, _, _, lf0 = m._losses(e0, s0, s0 * 3.0); assert float(lf0) < 1e-5, float(lf0)
     # L_ms is 0 for a perfect prediction
@@ -204,7 +204,7 @@ def _selftest():
     m2 = H1PL(criterion=CosineSimilarityLoss(), leadfield=os.path.join(repo, "anatomy", "leadfield_75_20k.mat"), positions=pos, ema_decay=0.9)
     opt = torch.optim.Adam(m2.parameters(), 1e-2)
     for step in range(5):
-        opt.zero_grad(); m2._losses(x, s, m2(x))[0].backward(); opt.step(); m2.global_step = step; m2.on_train_batch_end(None, None, step)
+        opt.zero_grad(); m2._losses(x, s, m2(x))[0].backward(); opt.step(); m2.on_train_batch_end(None, None, step)
     live = {k: v.clone() for k, v in m2.model.state_dict().items()}; sd = m2.state_dict()
     assert any(not torch.equal(sd[f"model.{k}"], live[k]) for k in live), "EMA weights must differ from the live weights"
     m2.on_validation_start(); inside = {k: v.clone() for k, v in m2.model.state_dict().items()}; m2.on_validation_end()
