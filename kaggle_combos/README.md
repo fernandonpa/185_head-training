@@ -32,3 +32,5 @@ H1 hybrid (h1_model.py, 3,702,394 parameters): C3 + low-rank head + gated sLORET
 Architectures A (region-query decoder, 134,154 parameters) and B (sharp + broad experts, 6,608,008 parameters) of the design document: `arch_models.py` (`ESI_COMBO=A` or `B`, evaluation kinds `archa`, `archb`), notebooks `A_region_query_orig75_broadband_kaggle.ipynb` and `B_sharp_broad_experts_orig75_broadband_kaggle.ipynb` (same data, training and evaluation as the H1 notebooks).
 
 B2 (noise-aware gated experts, 4,469,919 parameters) and B3 (B with the original ViT-ESI input as the sharp expert, 6,372,232 parameters), also in `arch_models.py` (`ESI_COMBO=B2` or `B3`, evaluation kinds `archb2`, `archb3`); notebooks `B2_noise_aware_experts_orig75_broadband_kaggle.ipynb` and `B3_vit_input_experts_orig75_broadband_kaggle.ipynb`, same data and settings as B. B2 adds an auxiliary cosine loss on each expert (weight 0.3).
+
+B4 (B2 with the original ViT-ESI input as the sharp expert instead of the C3 stem, 4,234,143 parameters): `ESI_COMBO=B4`, evaluation kind `archb4`, notebook `B4_noise_aware_vit_input_orig75_broadband_kaggle.ipynb`, same data and settings as B2.
