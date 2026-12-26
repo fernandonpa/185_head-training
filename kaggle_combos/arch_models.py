@@ -11,6 +11,10 @@
   B  sharp and broad experts.  Shared C3 stem -> ViT-ESI encoder (6 layers) -> linear head 256 -> 994 (sharp expert); wide Conv1d (75 -> 2048, k5, no bias) on the raw EEG + ReLU + linear 2048 -> 994 (broad expert);
      a grouped 1x1 convolution (one gate per region, 2 inputs) gives g in (0, 1);  output = g * sharp + (1 - g) * broad.   6,608,008 parameters (as in the design document).
 
+  B2 (ViTESI_improved_architectures_v3.docx) B with: learnable temporal smoothing (depthwise Conv1d k31, Hann start) in front of the broad expert, a narrower broad expert (1024 channels, low-rank output 1024 -> 128 -> 994),
+     a gate that also receives a per-sample global summary of the encoder tokens (mean over time, Linear 256 -> 16 -> 994), and auxiliary cosine losses (weight ESI_B2_AUX, default 0.3) on each expert alone.  4,469,919 parameters.
+  B3 (same document) B with the ORIGINAL ViT-ESI input and encoder as the sharp expert (Linear 75 -> 256 per time step, positional embedding, 6 layers, Linear 256 -> 994) instead of the C3 stem; broad expert and gate as in B.  6,372,232 parameters.
+
 Both are trained exactly like H1 (h1_model.H1PL): L = L_cos + 0.5 L_ms + 0.1 L_fwd, EMA of the weights (the EMA weights are validated and saved), everything outside the network in float32.  The leadfield is used for the query
 inputs of A (fixed buffers saved in the weights file), for L_fwd and for nothing else; no real recording is used.
 
@@ -33,8 +37,8 @@ except ImportError:
     from .combo_models import Encoder, same_conv
     from .h1_model import H1PL, load_leadfield
 
-PARAMS = {"A": 134_154, "B": 6_608_008}       # A: width 64, stride 10, 16 neighbours (the prototype of the design document has 132,225 without the stride convolution, read-out, extra LayerNorms)
-NAMES = {"A": "A region-query decoder", "B": "B sharp + broad experts"}
+PARAMS = {"A": 134_154, "B": 6_608_008, "B2": 4_469_919, "B3": 6_372_232}       # A: width 64, stride 10, 16 neighbours (the prototype of the design document has 132,225 without the stride convolution, read-out, extra LayerNorms)
+NAMES = {"A": "A region-query decoder", "B": "B sharp + broad experts", "B2": "B2 noise-aware gated experts", "B3": "B3 ViT-ESI input + broad expert"}
 
 
 def load_electrodes(path):
@@ -121,6 +125,43 @@ class ArchB(nn.Module):
             return g * s + (1.0 - g) * b
 
 
+class ArchB2(nn.Module):
+    """B2: sharp expert (C3 stem + ViT-ESI encoder + linear head) and a smoothed, low-rank broad expert, mixed by a gate that sees a global summary of the encoder tokens"""
+    def __init__(self, n_in=75, n_out=994, n_times=500, dim=256, depth=6, heads=8, mlp=512, dropout=0.1, wide=1024, rank=128, smooth_k=31, gate_rank=16):
+        super().__init__()
+        self.stem = same_conv(n_in, dim, 3); self.res = same_conv(dim, dim, 3); self.norm = nn.LayerNorm(dim)
+        self.enc = Encoder(n_times=n_times, dim=dim, depth=depth, heads=heads, mlp=mlp, dropout=dropout); self.out = nn.Linear(dim, n_out)                 # sharp expert
+        self.smooth = nn.Conv1d(n_in, n_in, smooth_k, padding=smooth_k // 2, groups=n_in, bias=False)                                                       # learnable temporal smoothing per electrode, Hann start
+        with torch.no_grad(): w = torch.hann_window(smooth_k, periodic=False); self.smooth.weight.copy_((w / w.sum()).expand(n_in, 1, smooth_k))
+        self.b1 = nn.Conv1d(n_in, wide, 5, padding=2, bias=False); self.b2a = nn.Linear(wide, rank, bias=False); self.b2b = nn.Linear(rank, n_out, bias=False)   # broad expert, low-rank read-out
+        self.gate_loc = nn.Conv1d(2 * n_out, n_out, 1, groups=n_out); nn.init.zeros_(self.gate_loc.weight); nn.init.zeros_(self.gate_loc.bias)
+        self.gate_a = nn.Linear(dim, gate_rank, bias=False); self.gate_b = nn.Linear(gate_rank, n_out); nn.init.zeros_(self.gate_b.weight); nn.init.zeros_(self.gate_b.bias)   # global, per-sample term
+
+    def forward(self, x, return_experts=False):                                                   # (B, 75, T) -> (B, 994, T)
+        h = self.stem(x); h = h + self.res(F.relu(h)); z = self.enc(F.relu(self.norm(h.permute(0, 2, 1))))                                                 # (B, T, dim)
+        s = self.out(z).permute(0, 2, 1)
+        b = self.b2b(self.b2a(F.relu(self.b1(self.smooth(x))).permute(0, 2, 1))).permute(0, 2, 1)
+        with torch.autocast(device_type=x.device.type, enabled=False):
+            s, b = s.float(), b.float()
+            logit = self.gate_loc(torch.stack([s, b], 2).reshape(x.shape[0], -1, x.shape[2])) + self.gate_b(self.gate_a(z.float().mean(1))).unsqueeze(-1)
+            g = torch.sigmoid(logit); y = g * s + (1.0 - g) * b
+        return (y, s, b) if return_experts else y
+
+
+class ArchB3(nn.Module):
+    """B3: B with the original ViT-ESI input and encoder as the sharp expert (no C3 stem); broad expert and gate as in B"""
+    def __init__(self, n_in=75, n_out=994, n_times=500, dim=256, depth=6, heads=8, mlp=512, dropout=0.1, wide=2048):
+        super().__init__()
+        self.in_proj = nn.Linear(n_in, dim); self.enc = Encoder(n_times=n_times, dim=dim, depth=depth, heads=heads, mlp=mlp, dropout=dropout); self.out = nn.Linear(dim, n_out)
+        self.b1 = nn.Conv1d(n_in, wide, 5, padding=2, bias=False); self.b2 = nn.Linear(wide, n_out, bias=False)
+        self.gate = nn.Conv1d(2 * n_out, n_out, 1, groups=n_out); nn.init.zeros_(self.gate.weight); nn.init.zeros_(self.gate.bias)
+
+    def forward(self, x):
+        s = self.out(self.enc(self.in_proj(x.permute(0, 2, 1)))).permute(0, 2, 1); b = self.b2(F.relu(self.b1(x)).permute(0, 2, 1)).permute(0, 2, 1)
+        with torch.autocast(device_type=x.device.type, enabled=False):
+            s, b = s.float(), b.float(); g = torch.sigmoid(self.gate(torch.stack([s, b], 2).reshape(x.shape[0], -1, x.shape[2]))); return g * s + (1.0 - g) * b
+
+
 class ArchPL(H1PL):
     """same training as H1PL (losses, EMA, saved EMA weights); only the network differs.  ARCH = "A" or "B" (subclasses)"""
     ARCH = None
@@ -129,7 +170,11 @@ class ArchPL(H1PL):
         electrodes = kw.pop("electrodes", None)
         super().__init__(**kw)
         env = os.environ.get; nS, nR, T = kw.get("num_sensor", 75), kw.get("num_source", 994), kw.get("n_times", 500)
-        if self.ARCH == "B":
+        if self.ARCH == "B2":
+            self.model = ArchB2(nS, nR, T, kw.get("embed_dim", 256), kw.get("depth", 6), kw.get("num_heads", 8), kw.get("mlp_dim", 512), kw.get("dropout", 0.1)); self.aux_w = float(env("ESI_B2_AUX", 0.3))
+        elif self.ARCH == "B3":
+            self.model = ArchB3(nS, nR, T, kw.get("embed_dim", 256), kw.get("depth", 6), kw.get("num_heads", 8), kw.get("mlp_dim", 512), kw.get("dropout", 0.1))
+        elif self.ARCH == "B":
             self.model = ArchB(nS, nR, T, kw.get("embed_dim", 256), kw.get("depth", 6), kw.get("num_heads", 8), kw.get("mlp_dim", 512), kw.get("dropout", 0.1))
         else:
             kn = int(env("ESI_A_KNB", 16)); geom = None; lf = kw.get("leadfield") if kw.get("leadfield") is not None else env("ESI_H1_LEADFIELD")
@@ -146,8 +191,22 @@ class ArchPL(H1PL):
         return self.optimizer(self.parameters(), lr=self.lr)
 
 
+    def training_step(self, batch, batch_idx):
+        if self.ARCH != "B2": return super().training_step(batch, batch_idx)
+        eeg, src = batch; eeg = eeg.float(); src = src.float()
+        y, s, b = self.model(eeg, True); total, l_cos, l_ms, l_fwd = self._losses(eeg, src, y)
+        with torch.autocast(device_type=eeg.device.type, enabled=False): l_aux = 0.5 * (self.criterion(s.float(), src) + self.criterion(b.float(), src))     # each expert alone must be a valid solution
+        total = total + self.aux_w * l_aux
+        self.log("train_loss", l_cos, prog_bar=True, on_step=False, on_epoch=True)
+        self.log_dict({"train_total": total, "train_ms": l_ms, "train_fwd": l_fwd, "train_aux": l_aux}, on_step=False, on_epoch=True)
+        return total
+
+
 class ArchAPL(ArchPL): ARCH = "A"
 class ArchBPL(ArchPL): ARCH = "B"
+class ArchB2PL(ArchPL): ARCH = "B2"
+class ArchB3PL(ArchPL): ARCH = "B3"
+CLS = {"A": ArchAPL, "B": ArchBPL, "B2": ArchB2PL, "B3": ArchB3PL}
 
 
 def count(m): return sum(p.numel() for p in m.parameters())
@@ -161,17 +220,23 @@ def _selftest(arch="A", quick=False):
     lf = os.environ.get("ESI_H1_LEADFIELD") or os.path.join(anat, "leadfield_75_20k.mat")
     el = os.environ.get("ESI_A_ELECTRODES") or os.path.join(anat, "electrode_75.mat")
     pos = loadmat(os.path.join(anat, "sources_fsav_994.mat"))["positions"]; os.environ.setdefault("ESI185_SOURCES_MAT", os.path.join(anat, "sources_fsav_994.mat"))
-    cls = ArchAPL if arch == "A" else ArchBPL
+    cls = CLS[arch]
     m = cls(criterion=CosineSimilarityLoss(), leadfield=lf, positions=pos, electrodes=el if arch == "A" else None); net = m.model
     n = count(net); print(f"{NAMES[arch]}: parameters {n:,}")
-    if arch == "B": assert n == PARAMS["B"], (n, PARAMS["B"])
-    else:
-        assert n == PARAMS["A"], (n, PARAMS["A"])
+    assert n == PARAMS[arch], (n, PARAMS[arch])
     x = torch.randn(2, 75, 500) * 0.3; s = torch.randn(2, 994, 500)
     net.train(); y = m(x); assert y.shape == (2, 994, 500) and y.dtype == torch.float32 and torch.isfinite(y).all()
     total, l_cos, l_ms, l_fwd = m._losses(x, s, y); total.backward()
     bad = [k for k, p in m.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()]; assert not bad, bad
     print("losses", [round(float(v.detach()), 4) for v in (total, l_cos, l_ms, l_fwd)], "| all parameters have finite gradients")
+    if arch == "B2":
+        net.zero_grad(); out = m.training_step((x, s), 0); assert torch.isfinite(out); out.backward()
+        bad = [k for k, p in m.named_parameters() if p.grad is None or not torch.isfinite(p.grad).all()]; assert not bad, bad
+        net.eval(); y_, s_, b_ = net(x, True); assert torch.allclose(y_, net(x)) and s_.shape == b_.shape == y_.shape
+        with torch.no_grad(): g0 = torch.sigmoid(net.gate_loc(torch.stack([s_, b_], 2).reshape(2, -1, 500)) + net.gate_b(net.gate_a(torch.zeros(2, 256))).unsqueeze(-1))
+        assert float((g0 - 0.5).abs().max()) < 1e-6, "the gate must start at 0.5"
+        w = net.smooth.weight; assert torch.allclose(w.sum(-1), torch.ones(75, 1), atol=1e-5), "the smoothing filters start as normalised Hann windows"
+        print("B2: training step with the auxiliary expert losses has finite gradients for every parameter; gate starts at 0.5; smoothing starts as a Hann window: ok")
     if arch == "A":
         # (1) the sparse neighbour attention equals dense attention restricted to the same neighbours; (2) checkpointing does not change output or gradients; (3) the output depends on the electrode signals of every time step
         torch.manual_seed(1); R, K, d, H = 40, 6, 16, 4; layer = NbAttention(d, H).eval(); h = torch.randn(3, R, d); nbr = torch.stack([torch.randperm(R)[:K] for _ in range(R)])
@@ -207,7 +272,7 @@ def _benchmark(arch="A", batch=32):
     import time, sys
     dev = "cuda" if torch.cuda.is_available() else "cpu"; gpu = dev == "cuda"
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, os.path.join(repo, "model_training")); from utils.utl import CosineSimilarityLoss
-    pos = loadmat(os.environ["ESI185_SOURCES_MAT"])["positions"]; cls = ArchAPL if arch == "A" else ArchBPL
+    pos = loadmat(os.environ["ESI185_SOURCES_MAT"])["positions"]; cls = CLS[arch]
     m = cls(criterion=CosineSimilarityLoss(), leadfield=os.environ["ESI_H1_LEADFIELD"], positions=pos, electrodes=os.environ.get("ESI_A_ELECTRODES")).to(dev).train()
     opt = torch.optim.Adam(m.parameters(), 1e-3); scaler = torch.amp.GradScaler("cuda", enabled=gpu); x = torch.randn(batch, 75, 500, device=dev) * 0.3; s = torch.randn(batch, 994, 500, device=dev)
     for i in range(5):

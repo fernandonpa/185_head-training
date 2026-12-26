@@ -27,10 +27,10 @@ if os.environ.get("ESI_COMBO") == "H1":                                  # hybri
     import h1_model
     _vit.EEGViTpl = h1_model.H1PL
     print(f"[train_combo] {h1_model.NAME}", flush=True)
-elif os.environ.get("ESI_COMBO") in ("A", "B"):                           # architectures A and B of the design document (kaggle_combos/arch_models.py)
+elif os.environ.get("ESI_COMBO") in ("A", "B", "B2", "B3"):                           # architectures A and B of the design document (kaggle_combos/arch_models.py)
     import models.vit as _vit
     import arch_models
-    _vit.EEGViTpl = arch_models.ArchAPL if os.environ["ESI_COMBO"] == "A" else arch_models.ArchBPL
+    _vit.EEGViTpl = arch_models.CLS[os.environ["ESI_COMBO"]]
     print(f"[train_combo] {arch_models.NAMES[os.environ['ESI_COMBO']]}", flush=True)
 elif os.environ.get("ESI_COMBO"):
     import models.vit as _vit
